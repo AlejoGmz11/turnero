@@ -21,6 +21,17 @@ con una garantía que la mayoría de los turneros no tiene: **dos personas nunca
 
 ---
 
+## English summary
+
+Turnero is an appointment-booking app for small businesses (five-a-side football pitches, barbershops, hair salons).
+
+- **No double booking, enforced by the database.** A PostgreSQL exclusion constraint prevents two active bookings for the same resource from overlapping. A concurrency test fires 20 simultaneous requests at one slot: 1 succeeds, 19 get a deterministic `409`. It runs on every push.
+- **Safe retries.** `Idempotency-Key` support, so a double click or a network drop never creates two bookings.
+- **Reminders 24 h and 2 h before**, via email and WhatsApp, from a persistent Postgres-backed queue with retries and backoff.
+- **Stack:** Node 24, Express 5, PostgreSQL 16 (plain SQL, no ORM), Zod validation, Angular 22 SPA.
+- **Delivery:** multi-stage Docker builds, Nginx serving the SPA with a CSP, API container health check, and a GitHub Actions pipeline (typecheck, API tests against a real PostgreSQL service, front-end tests, build).
+- **Run it:** `docker compose --profile app up --build` (set `JWT_SECRET` in `.env` first). Details in [Cómo correrlo](#cómo-correrlo).
+
 ## En 30 segundos
 
 - 🔒 **Cero dobles reservas, demostrado.** Un constraint de exclusión de PostgreSQL garantiza que dos turnos activos de un mismo recurso nunca se pisen. 20 requests simultáneas al mismo horario: **1 gana y 19 reciben `409`**, en un test que corre en cada push.
