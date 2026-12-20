@@ -1,8 +1,74 @@
-# Turnero · reservas para negocios pequeños
+<div align="center">
 
-Sistema de turnos para **canchas de fútbol 5, barberías y peluquerías**. El problema técnico de fondo es
-doble: que **dos personas nunca puedan reservar el mismo recurso a la misma hora** (ni siquiera bajo carrera) y que
-**los recordatorios salgan a tiempo, una sola vez y de forma trazable**.
+# ⚽ Turnero
+
+### Tu turno. Tu hora. Sin llamar.
+
+Reservas online para **canchas de fútbol 5, barberías y peluquerías**,<br>
+con una garantía que la mayoría de los turneros no tiene: **dos personas nunca se quedan con el mismo horario**.
+
+[![CI](https://github.com/AlejoGmz11/turnero/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejoGmz11/turnero/actions/workflows/ci.yml)
+![Tests](https://img.shields.io/badge/tests-100_en_verde-2ea043)
+![Node](https://img.shields.io/badge/Node-24-5FA04E?logo=nodedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/licencia-MIT-ffc300)](LICENSE)
+
+<img src="docs/screenshots/home.png" alt="Portada de Turnero: «Tu turno. Tu hora. Sin llamar.» con una cancha en 3D y horarios flotando" width="900">
+
+</div>
+
+---
+
+## En 30 segundos
+
+- 🔒 **Cero dobles reservas, demostrado.** Un constraint de exclusión de PostgreSQL garantiza que dos turnos activos de un mismo recurso nunca se pisen. 20 requests simultáneas al mismo horario: **1 gana y 19 reciben `409`**, en un test que corre en cada push.
+- ⚡ **Si alguien te gana de mano, te enterás al instante.** La API responde un `409` determinista y la pantalla refresca los horarios libres sin recargar.
+- 🔁 **Reintentos seguros.** Con `Idempotency-Key`, un doble clic o un corte de red nunca crea dos turnos.
+- 🔔 **Recordatorios 24 h y 2 h antes** por email y WhatsApp, con cola persistente en Postgres, reintentos con backoff y trazabilidad desde el panel.
+- 🔗 **El cliente no necesita cuenta.** Reserva en segundos y cancela o reprograma desde un link secreto.
+- 🛡️ **Listo para exponerse.** Rate limiting, validación estricta con Zod, CSP, multi-tenant aislado por negocio y secretos verificados al arrancar.
+
+## Así se ve
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/screenshots/reserva.png" alt="Reserva en cuatro pasos: servicio, día, profesional y horario, con el ticket amarillo a la derecha"></td>
+    <td rowspan="2" width="38%"><img src="docs/screenshots/reserva-mobile.png" alt="La misma reserva en el celular, con el ticket arriba"></td>
+  </tr>
+  <tr>
+    <td><b>Reserva en cuatro pasos.</b> Servicio, día, con quién y horario. El ticket se arma solo y se confirma en un clic. <i>A la derecha: lo mismo en el celular.</i></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/reserva-409.png" alt="Aviso «Ese horario se acaba de ocupar. Te mostramos los que siguen libres.» con la grilla ya actualizada" width="900"><br>
+  <b>La carrera, en vivo.</b> Otra persona reservó las 17:30 un instante antes: la base rechaza el segundo turno, la API devuelve <code>409</code> y la grilla ya no lo ofrece.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/panel-calendario.png" alt="Calendario del panel: tres canchas en columnas, turnos confirmados en amarillo y pendientes con borde" width="900"><br>
+  <b>Panel del dueño.</b> Calendario por cancha o profesional, turnos confirmados y pendientes de seña, franjas cerradas y bloqueos.
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/panel-reservas.png" alt="Listado de reservas con filtros por estado y buscador"></td>
+    <td width="50%"><img src="docs/screenshots/autogestion.png" alt="Página de autogestión del cliente con su turno confirmado y botones para cambiar horario o cancelar"></td>
+  </tr>
+  <tr>
+    <td><b>Reservas</b> con filtros por estado y búsqueda por nombre, email o celular.</td>
+    <td><b>Autogestión del cliente</b> desde el link del recordatorio: cambiar horario o cancelar, respetando la política del negocio.</td>
+  </tr>
+</table>
+
+---
+
+## Qué resuelve
+
+El problema técnico de fondo es doble: que **dos personas nunca puedan reservar el mismo recurso a la misma hora**
+(ni siquiera bajo carrera) y que **los recordatorios salgan a tiempo, una sola vez y de forma trazable**.
 
 - **Cliente** (sin cuenta): elige servicio → día → profesional/cancha → horario, reserva en segundos y gestiona su turno desde un link.
 - **Dueño** (con login): calendario por recurso, confirmar/cancelar/reprogramar, horarios de atención, bloqueos, servicios y estado de los recordatorios.
