@@ -1,0 +1,298 @@
+# Turnero · reservas para negocios pequeños
+
+Sistema de turnos para **canchas de fútbol 5, barberías y peluquerías**. El problema técnico de fondo es
+doble: que **dos personas nunca puedan reservar el mismo recurso a la misma hora** (ni siquiera bajo carrera) y que
+**los recordatorios salgan a tiempo, una sola vez y de forma trazable**.
+
+- **Cliente** (sin cuenta): elige servicio → día → profesional/cancha → horario, reserva en segundos y gestiona su turno desde un link.
+- **Dueño** (con login): calendario por recurso, confirmar/cancelar/reprogramar, horarios de atención, bloqueos, servicios y estado de los recordatorios.
+
+| | |
+|---|---|
+| Backend | Node 24 · TypeScript · Express 5 · PostgreSQL 16 (`pg` + SQL a mano) · Zod |
+| Frontend | Angular 22 · TypeScript · standalone + signals · zoneless · Signal Forms |
+| Tests | 93 en el API (unitarios, integración y concurrencia contra Postgres real) + 7 en el front |
+| Infra | Docker Compose (Postgres, Mailpit, API, web con nginx) |
+
+```
+turnero/
+├── docker-compose.yml          db + mailpit; perfil "app" suma api + web
+├── .env.example                todas las variables, documentadas
+└── apps/
+    ├── api/
+    │   ├── migrations/001_init.sql      esquema completo + el constraint anti doble reserva
+    │   ├── src/
+    │   │   ├── config/ shared/          env validado, errores, tiempo, db, http
+    │   │   ├── db/                      runner de migraciones y seed
+    │   │   └── modules/
+    │   │       ├── auth/                login JWT, middleware
+    │   │       ├── business/            tenant (negocio)
+    │   │       ├── resources/           recursos, servicios, franjas, bloqueos
+    │   │       ├── calendar/            slots (función pura) + disponibilidad + vista de calendario
+    │   │       ├── bookings/            crear / confirmar / cancelar / reprogramar, API pública y del panel
+    │   │       └── notifications/       agendado, worker, proveedores (mock / SMTP / WhatsApp Cloud)
+    │   └── test/                        unit/ · integration/ · concurrency/
+    └── web/                             Angular: features/{home,booking,admin}, core/, shared/
+```
+
+## Cómo correrlo
+
+Requisitos: Node 22.22.3 o superior (recomendado 24, el de los Dockerfile) y Docker. Angular 22 no soporta versiones anteriores.
+
+```powershell
+npm install
+copy .env.example .env      # en Linux/macOS: cp .env.example .env (los defaults ya funcionan en local)
+npm run db:up               # Postgres en :5433 + Mailpit (http://localhost:8025)
+npm run seed                # migra y carga un complejo de fútbol 5 y una barbería
+npm run dev:api             # API en http://localhost:3000
+npm run dev:web             # SPA en http://localhost:5173 (proxy /api → :3000)
+```
+
+Entrá a `http://localhost:5173`. Para el panel: `/admin/login` con `owner@barberia.demo` o `owner@futbol5.demo`
+(contraseña `demo1234`, solo datos de demo del seed).
+
+Todo en contenedores: `docker compose --profile app up --build` → web en `http://localhost:8088`. Ese perfil corre la API con
+`NODE_ENV=production`, así que antes poné en `.env` un `JWT_SECRET` propio de 32 caracteres o más: con el valor de ejemplo la API no arranca.
+
+```powershell
+npm test            # API: necesita la base arriba (npm run db:up); crea turnero_test sola
+npm run typecheck   # API + Angular (con chequeo de plantillas)
+npm run build
+```
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  SPA[Angular SPA] -->|/api/public/*<br/>sin login| API
+  SPA -->|/api/admin/*<br/>JWT| API
+  subgraph API[API Express]
+    direction TB
+    R[routes + Zod<br/>validación en el borde] --> S[services<br/>reglas de negocio]
+    S --> DB[(PostgreSQL)]
+    W[worker de recordatorios] --> DB
+  end
+  W --> P{NotificationProvider}
+  P --> M[mock / sandbox]
+  P --> E[SMTP · Mailpit]
+  P --> WA[WhatsApp Cloud API]
+```
+
+- **Modular por dominio**, con capas dentro de cada módulo: `routes` (HTTP + Zod) → `service` (reglas + SQL). No hay ORM:
+  el valor del proyecto está en el SQL (constraint de exclusión, `FOR UPDATE`, `SKIP LOCKED`) y escribirlo a mano lo deja a la vista.
+- **Errores centralizados** (`shared/errors.ts`, `shared/http.ts`): los servicios lanzan `AppError(status, code, message)` y un único
+  middleware los traduce a `{ "error": { "code", "message", "details" } }`.
+  `400` entrada inválida · `401` sin sesión · `404` no existe · `409` colisión · `422` regla de negocio violada.
+- **Multi-tenant**: todo cuelga de `businesses`; las consultas del panel siempre filtran por el negocio del token (hay un test de aislamiento).
+- Sin versionado en la URL (`/api/...`): la API es de consumo propio de la SPA del mismo repo.
+
+## Modelo de datos
+
+```mermaid
+erDiagram
+  businesses ||--o{ users : tiene
+  businesses ||--o{ resources : tiene
+  businesses ||--o{ services : ofrece
+  resources }o--o{ services : "resource_services"
+  resources ||--o{ availability_rules : "franjas semanales"
+  resources ||--o{ resource_blocks : "bloqueos puntuales"
+  resources ||--o{ bookings : recibe
+  services ||--o{ bookings : define
+  bookings ||--o{ notification_jobs : agenda
+```
+
+Decisiones de modelado que importan:
+
+- **UTC en persistencia**: `start_at` / `end_at` son `timestamptz`. La zona del negocio (`businesses.timezone`, IANA) solo se usa para
+  interpretar los horarios de atención (`availability_rules` guarda hora **local** de pared, `09:00`–`13:00`, hasta `24:00`) y para mostrar.
+- **Intervalos semiabiertos `[inicio, fin)`**: 10:00–11:00 y 11:00–12:00 no chocan.
+- **Estado**: `PENDING` → `CONFIRMED` → (`CANCELLED` desde cualquiera). `PENDING` y `CONFIRMED` ocupan el horario; `CANCELLED` lo libera.
+- **`manage_token`** (24 bytes aleatorios): el cliente sin cuenta gestiona su turno con ese link.
+
+## El problema central: concurrencia y doble reserva
+
+Un `SELECT` previo en la aplicación **no** alcanza: dos requests pueden leer "libre" a la vez y las dos insertar. La garantía vive en la base:
+
+```sql
+CONSTRAINT bookings_no_overlap EXCLUDE USING gist (
+  resource_id WITH =,
+  tstzrange(start_at, end_at, '[)') WITH &&
+) WHERE (status <> 'CANCELLED')
+```
+
+Cualquier `INSERT` o `UPDATE` que deje dos turnos activos del mismo recurso solapados falla con `SQLSTATE 23P01`, venga de donde venga
+(otra instancia de la API, un script, SQL a mano). La API lo traduce a **`409 SLOT_TAKEN`**, determinista, con el recurso y el horario en `details`.
+
+Sobre eso, el control transaccional (`bookings.service.ts`):
+
+```mermaid
+sequenceDiagram
+  participant A as Request A
+  participant B as Request B
+  participant DB as PostgreSQL
+  A->>DB: BEGIN · SELECT … FROM resources WHERE id=R FOR UPDATE
+  B->>DB: BEGIN · SELECT … FOR UPDATE (espera el lock de A)
+  A->>DB: valida franjas, grilla y bloqueos
+  A->>DB: INSERT booking (pasa el constraint)
+  A->>DB: COMMIT (libera el lock)
+  DB-->>B: obtiene el lock
+  B->>DB: valida … INSERT booking
+  DB-->>B: 23P01 exclusion_violation
+  B->>DB: ROLLBACK → API responde 409 SLOT_TAKEN
+```
+
+| Capa | Qué resuelve |
+|---|---|
+| **Constraint de exclusión** (GiST) | La garantía final entre turnos. Funciona aunque todo lo demás falle. |
+| **Lock de fila del recurso** (`FOR UPDATE`) | Ordena a quien escribe sobre *el mismo* recurso. Cubre lo que un constraint no puede: validar contra **bloqueos** (otra tabla) sin carrera, y evitar el camino de deadlock de abajo. Recursos distintos no se bloquean entre sí. |
+| **Idempotencia** (`Idempotency-Key` + hash del payload) | Un reintento de red devuelve el mismo turno (`200` + `Idempotent-Replay: true`) en vez de duplicar o dar un 409 contra sí mismo. Misma clave con otros datos → `422`. |
+
+**Por qué `FOR UPDATE` y no `SERIALIZABLE`**: con `SERIALIZABLE` habría que reintentar transacciones abortadas por `40001` en cada
+escritura. El lock por recurso es más simple, acota la contención a lo que realmente compite (un recurso) y se defiende fácil.
+La transacción es corta, así que el costo es mínimo. (`40001` y `40P01` igual se mapean a `409` por defensa en profundidad.)
+
+**Un hallazgo medido, no teórico.** En una primera versión del test, 10 conexiones insertando el mismo rango *sin* el lock de la app tardaron ~9 s y
+las perdedoras no recibieron todas `23P01`: algunas recibieron **`40P01` (deadlock detectado)**. Postgres las deja esperarse entre sí dentro del índice y
+desempata con su detector de deadlocks (`deadlock_timeout` = 1 s por defecto). Sigue sin corromper nada (gana una sola), pero es lento e impredecible.
+Con el lock por recurso de la API ese camino no ocurre (20 requests simultáneas se resuelven en ~1,6 s con 19×`409` limpios). Es el argumento concreto de por qué *ambas* capas.
+El test que quedó usa 5 conexiones para que sea rápido y acepta `23P01` o `40P01`.
+
+**Reprogramar** pasa por el mismo constraint (es un `UPDATE`): si el nuevo horario está ocupado, `409` y el turno queda donde estaba.
+Orden de locks fijo (recurso → turno) para no generar deadlocks entre reprogramaciones.
+
+### Qué demuestran los tests de concurrencia (`test/concurrency`)
+
+Peticiones HTTP simultáneas contra la API real y Postgres real:
+
+- 20 requests al mismo slot → exactamente **1×201 y 19×409**; la base tiene un solo turno.
+- Slots que se pisan parcialmente (09:30/10:00/10:30/11:00) → nunca quedan dos solapados.
+- 11 slots distintos del mismo recurso en paralelo → todos prosperan (el lock no rechaza de más).
+- Mismo horario en recursos distintos → ambos prosperan. Cancelar y re-reservar en carrera → una sola gana.
+- Dos turnos que se reprograman al mismo destino → uno gana, el otro conserva su horario original.
+- **Bloqueo vs. reserva** simultáneos (8 rondas) → nunca prosperan los dos.
+- 10 reintentos con la misma `Idempotency-Key` → un solo turno (1×201 + 9×200).
+- **Sin pasar por la API**: INSERT/UPDATE directos por SQL solapados fallan con `23P01`; `[10-11)` y `[11-12)` coexisten; los cancelados no ocupan.
+
+Tras cada escenario se verifica el invariante global *"ningún par de turnos activos de un recurso se solapa"* con una consulta a la base.
+
+## Disponibilidad y zonas horarias
+
+`calendar/slots.ts → generateSlots()` es una **función pura** (sin base ni reloj implícito): dado el día local, las franjas, la duración del
+servicio, el paso de la grilla y lo ocupado, devuelve los slots. Se usa para mostrar disponibilidad **y** para validar que el horario
+pedido pertenece a la grilla, así que ambas cosas nunca se contradicen.
+
+- La grilla se ancla al inicio de cada franja y avanza cada `slot_step_minutes` (60 en canchas, 15 en la barbería); el turno debe entrar completo antes del cierre.
+- Las horas de pared se arman con el reloj local (no sumando minutos a medianoche), así que **en un día con cambio de horario "09:00" sigue siendo 09:00 local** (hay test con New York).
+- Lo ocupado = turnos activos + bloqueos. Anticipación mínima (`min_lead_minutes`) y máxima (`max_advance_days`) configurables por negocio.
+
+## Reglas de negocio (`422`) y colisiones (`409`)
+
+| Código | Cuándo |
+|---|---|
+| `OUTSIDE_WORKING_HOURS` | Fuera de las franjas, no alineado a la grilla, o no entra antes del cierre |
+| `IN_THE_PAST` / `TOO_FAR_IN_ADVANCE` | Anticipación mínima / máxima (el dueño puede cargar "para ya") |
+| `RESOURCE_BLOCKED` · `RESOURCE_INACTIVE` | Bloqueo vigente · recurso desactivado |
+| `SERVICE_NOT_OFFERED` · `SERVICE_INACTIVE` | El recurso no presta ese servicio · servicio desactivado |
+| `CANCELLATION_WINDOW_CLOSED` | El **cliente** quiere cancelar/mover dentro de las últimas *N* h (el dueño puede siempre) |
+| `BOOKING_CANCELLED` · `NOTHING_TO_CHANGE` | Operar sobre un turno cancelado · mover al mismo horario |
+| `IDEMPOTENCY_KEY_REUSED` | Misma clave con otro payload |
+| **409** `SLOT_TAKEN` | Horario ocupado (carrera o no) |
+| **409** `BLOCK_OVERLAPS_BOOKINGS` | Bloquear encima de turnos vigentes (primero hay que reprogramarlos) |
+
+`auto_confirm` define el ciclo: la barbería confirma sola (`CONFIRMED` al crear); el complejo de fútbol exige que el dueño confirme (`PENDING`, p. ej. por la seña).
+
+## Recordatorios (24 h y 2 h antes)
+
+- **Cola persistente en la propia base** (`notification_jobs`), agendada **en la misma transacción** que el cambio del turno: nunca quedan desfasados.
+  `UNIQUE (booking_id, channel, kind)` la hace idempotente. Un job por canal con dato de contacto: email → `EMAIL`, teléfono → `WHATSAPP`.
+- **Estados**: `PENDING` → `SENT` · `FAILED` (reintentable, con espera exponencial 2/4/8… min, tope de intentos configurable) · `SKIPPED`
+  (turno cancelado, sin confirmar, ya empezó, ventana pasada, sin contacto; el motivo queda en `skip_reason`).
+- **Reprogramar** reagenda a la nueva fecha (incluso un job ya `SENT`); **cancelar** deja los pendientes en `SKIPPED`; **confirmar** reactiva los omitidos por "sin confirmar" si todavía corresponden.
+- **Worker** (`notifications/worker.ts`): toma cada job con `FOR UPDATE SKIP LOCKED`, así que **varias instancias no duplican envíos** (hay test).
+  Corre dentro de la API (`WORKER_ENABLED=true`) o como proceso aparte (`npm run worker -w @turnero/api`). El panel permite ver el estado, reintentar un `FAILED` y "ejecutar el worker ahora".
+- **Proveedores desacoplados** (`NotificationProvider`): `mock` (sandbox: registra el mensaje y no sale a ninguna red; es el default), SMTP (Mailpit en dev, SES/SendGrid en prod) y
+  WhatsApp Cloud API de Meta (con plantilla aprobada si `WHATSAPP_TEMPLATE_NAME` está definido). Sumar un canal = una clase + una línea en `registry.ts`.
+- El texto usa la **hora local del negocio** y el link de autogestión del turno.
+
+## API (resumen)
+
+Público (sin login): `GET /api/public/businesses` · `GET /api/public/:slug` · `GET /api/public/:slug/availability?serviceId&date[&resourceId]` ·
+`POST /api/public/:slug/bookings` (header `Idempotency-Key`) · `GET|POST /api/public/manage/:token[/cancel|/reschedule]`
+
+Auth: `POST /api/auth/login` · `GET /api/auth/me`
+
+Panel (JWT, `/api/admin/…`): `bookings` (listar con filtros, crear manual, `:id/confirm|cancel|reschedule`) · `calendar?date&days` ·
+`resources` + `resources/:id/availability` (franjas) · `services` · `blocks` · `notifications` (listar, `:id/retry`, `run`).
+
+## Frontend (Angular 22)
+
+- **Standalone + `OnPush` + signals**, sin Zone.js (zoneless), control flow `@if/@for`, rutas con `loadComponent` (el bundle inicial pesa ~79 kB comprimido).
+- **Lecturas con `httpResource`** (loading / error / reload como signals) y **escrituras con `HttpClient`** en `core/services/api.service.ts`.
+- **Signal Forms** (`form()`, `schema()`, `validate()`) para el formulario de reserva, la carga manual y el login; las reglas del cliente se comparten en `customer.schema.ts`.
+- **Interceptor funcional** que adjunta el JWT solo a `/api/admin` y cierra sesión ante un 401 **re-lanzando** el error; **guard funcional** que devuelve `UrlTree`.
+- **Cómo se resuelve la carrera en pantalla**: la reserva viaja con `Idempotency-Key`; ante un `409` se limpia la selección, se muestra un aviso y se **recargan los horarios al instante**
+  (además de un refresco cada 30 s mientras la pantalla está abierta). Si el horario elegido desaparece al refrescar, se avisa.
+- **Tema "Cancha Neón"** (`src/styles.css`): paleta de Coolors `#000814 #001d3d #003566 #ffc300 #ffd60a` como variables CSS, tipografías Barlow Condensed + Barlow autoalojadas (`@fontsource`, sin CDN),
+  botones y fichas de horario extruidos que se hunden al apretar, y un 3D hecho solo con CSS: la cancha isométrica de la portada (`shared/components/pitch-3d.ts`) y el ticket de reserva inclinado. Respeta `prefers-reduced-motion`.
+- Las horas se formatean en la **zona del negocio** con `Intl` (no la del navegador); hay tests de conversión, incluido cambio de horario.
+- El calendario del panel es una vista de día con una columna por recurso, franjas de atención, turnos y bloqueos posicionados por hora local.
+
+## Tests
+
+```powershell
+npm test                      # API (93): necesita la base arriba
+npm test -w @turnero/web      # Angular (7)
+```
+
+| Suite | Qué cubre |
+|---|---|
+| `unit/slots` | Grilla, duración, solapamientos, adyacencia, varias franjas, anticipación, 24:00, DST |
+| `unit/time-and-templates` | Parseo de horas, límites de día, texto de recordatorio en hora local, backoff |
+| `integration/bookings` | Crear/validar/422, idempotencia, ciclo de vida, política de cancelación, autogestión, auth, aislamiento entre negocios |
+| `integration/availability` | Slots por día, efecto de turnos/bloqueos/cancelaciones, recursos inactivos, duraciones |
+| `integration/notifications` | Agendado, reprogramación, SKIPPED, envío, fallos con backoff, reintento manual, dos workers a la vez |
+| `concurrency/double-booking` | Todo lo listado arriba |
+
+## Trade-offs y límites conocidos
+
+- **Sin ORM**: más SQL a mano, pero el constraint y los locks quedan explícitos. Los mapeos fila→DTO son manuales.
+- **Cola en Postgres** (no Redis/BullMQ): cero infraestructura extra y transaccional con el turno. A escala convendría un estado `PROCESSING` con lease:
+  hoy el lock de fila dura lo que dura el envío.
+- **`FOR UPDATE` por recurso** serializa las escrituras de *ese* recurso; está bien para un negocio chico (transacciones de milisegundos). Un recurso con miles de reservas por segundo pediría otra estrategia.
+- **Alta de negocios**: no hay registro público; los negocios y dueños se crean por seed/SQL. El login es solo para el dueño.
+- **Rate limiting en memoria**: login (10 intentos / 15 min por IP y por email) y reserva pública (10 / hora por IP, 5 / hora por email o teléfono).
+  Alcanza para una instancia; con varias réplicas los contadores tendrían que vivir en Postgres o Redis. No hay captcha.
+- **Los recordatorios llevan el nombre que escribió quien reservó**, así que la API rechaza nombres con links, dominios o arrobas
+  para que nadie use el email o el WhatsApp del negocio para mandar spam. Verificar el contacto antes de enviar sería el paso siguiente.
+- **WhatsApp**: fuera de la ventana de 24 h Meta exige plantillas aprobadas; el proveedor las soporta, pero hay que gestionarlas en Meta. Probado solo en sandbox/mock.
+- El JWT vive en `localStorage` (simple y suficiente para el panel; la alternativa es cookie `HttpOnly` + CSRF).
+- Moneda fija en ARS en la UI.
+
+## Decisiones de diseño (preguntas frecuentes)
+
+**"¿Cómo se evita la doble reserva?"** — En la base, no en la app: un constraint de exclusión GiST sobre `(resource_id, tstzrange(start_at, end_at, '[)'))`
+para turnos no cancelados. La app suma un lock de fila por recurso para ordenar validaciones que el constraint no ve (bloqueos) y traduce el `23P01` a un 409 determinista.
+Los tests lo demuestran: 20 requests simultáneas al mismo slot, una sola gana.
+
+**"¿Por qué no `SERIALIZABLE`?"** — Habría que reintentar abortos `40001` en toda escritura. El lock por recurso es más simple y acota la contención. Además, medido: sin ese lock,
+con 10 inserciones simultáneas del mismo rango, Postgres tardó segundos y resolvió parte de la carrera por deadlock (`40P01`): el lock evita ese camino.
+
+**"¿Y si falla la red y el cliente reintenta?"** — `Idempotency-Key` + hash del payload: mismo payload → mismo turno (200); payload distinto → 422. Se resuelve dentro de la transacción y
+hay un índice único parcial como red de seguridad para la carrera entre dos recursos.
+
+**"¿Cómo se manejan las zonas horarias?"** — UTC en la base, hora de pared local solo en las franjas de atención, conversión explícita con una zona IANA. Hay tests de días con cambio de horario.
+
+**"¿Cómo se garantiza que un recordatorio no se envíe dos veces ni se pierda?"** — Se agenda en la misma transacción que el turno (no hay estado intermedio), `UNIQUE (booking_id, channel, kind)`,
+y el worker toma cada job con `SKIP LOCKED`. Si falla, `FAILED` con backoff y tope de intentos; todo queda trazado y se puede reintentar a mano.
+
+**"¿Qué cambiaría para escalar?"** — Estado `PROCESSING` con lease o una cola dedicada, rate limiting, cache de disponibilidad (invalidada por turno), particionar `bookings` por fecha, contadores de rate limit compartidos,
+y métricas (tasa de 409, latencia del lock, cola de recordatorios).
+
+## Variables de entorno
+
+Están todas en [`.env.example`](.env.example) con su explicación: servidor y CORS, base de datos, `JWT_SECRET` (obligatorio en producción),
+proveedores de notificación (`mock` por defecto), SMTP, WhatsApp Cloud, worker, rate limiting y proxy (`TRUST_PROXY`) y base de tests.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 Alejo Gomez

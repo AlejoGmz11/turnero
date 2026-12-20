@@ -1,0 +1,66 @@
+name: turnero
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: turnero
+      POSTGRES_PASSWORD: turnero
+      POSTGRES_DB: turnero
+    ports:
+      # 5433 en el host para no pisar un Postgres local en 5432
+      - "5433:5432"
+    volumes:
+      - turnero-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U turnero -d turnero"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Bandeja de entrada falsa para probar el proveedor SMTP: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  # ── Stack completo: `docker compose --profile app up --build` ──
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://turnero:turnero@db:5432/turnero
+      # Tiene que ser propio: con este valor de ejemplo (o uno de menos de 32 caracteres) la API se niega
+      # a arrancar en producción y lo explica en el log. Definí JWT_SECRET en .env o en el entorno.
+      # (No se usa ${JWT_SECRET:?} porque haría fallar también `npm run db:up` sin .env.)
+      JWT_SECRET: ${JWT_SECRET:-cambiame-por-un-secreto-largo-y-aleatorio}
+      TRUST_PROXY: 1 # nginx del contenedor web está delante
+      CORS_ORIGIN: http://localhost:8088
+      PUBLIC_WEB_URL: http://localhost:8088
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-mock}
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    ports:
+      - "3000:3000"
+
+  web:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "8088:80"
+
+volumes:
+  turnero-pgdata:

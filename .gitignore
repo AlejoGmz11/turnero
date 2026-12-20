@@ -1,0 +1,16 @@
+# Dependencias y builds
+node_modules
+dist
+.angular/
+coverage
+*.tsbuildinfo
+
+# Variables de entorno: nunca se suben, salvo la plantilla documentada
+.env
+.env.*
+!.env.example
+
+# Logs y archivos del sistema
+*.log
+.DS_Store
+Thumbs.db

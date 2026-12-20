@@ -1,0 +1,22 @@
+import type { Routes } from '@angular/router';
+import { authGuard } from './core/auth/auth.guard';
+
+export const routes: Routes = [
+  { path: '', title: 'Turnero', loadComponent: () => import('./features/home/pages/home-page/home-page').then((m) => m.HomePage) },
+  { path: 'b/:slug', title: 'Reservar turno', loadComponent: () => import('./features/booking/pages/booking-page/booking-page').then((m) => m.BookingPage) },
+  { path: 'manage/:token', title: 'Mi turno', loadComponent: () => import('./features/booking/pages/manage-page/manage-page').then((m) => m.ManagePage) },
+  { path: 'admin/login', title: 'Ingresar', loadComponent: () => import('./features/admin/pages/login-page/login-page').then((m) => m.LoginPage) },
+  {
+    path: 'admin',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/admin/pages/admin-shell/admin-shell').then((m) => m.AdminShell),
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: 'calendar' },
+      { path: 'calendar', title: 'Calendario', loadComponent: () => import('./features/admin/pages/calendar-page/calendar-page').then((m) => m.CalendarPage) },
+      { path: 'bookings', title: 'Reservas', loadComponent: () => import('./features/admin/pages/bookings-page/bookings-page').then((m) => m.BookingsPage) },
+      { path: 'resources', title: 'Recursos', loadComponent: () => import('./features/admin/pages/resources-page/resources-page').then((m) => m.ResourcesPage) },
+      { path: 'notifications', title: 'Notificaciones', loadComponent: () => import('./features/admin/pages/notifications-page/notifications-page').then((m) => m.NotificationsPage) },
+    ],
+  },
+  { path: '**', title: 'No encontrado', loadComponent: () => import('./features/home/pages/not-found-page/not-found-page').then((m) => m.NotFoundPage) },
+];
