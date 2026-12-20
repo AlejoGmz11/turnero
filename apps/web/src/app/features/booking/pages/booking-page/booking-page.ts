@@ -224,7 +224,7 @@ const ANY = 'any';
     .tbtn.dark:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 #4a3900; }
     .tbtn.block { width: 100%; padding: 15px; font-size: 1.15rem; }
     .tbtn:disabled { opacity: 0.6; cursor: not-allowed; }
-    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .side { position: static; order: -1; } .ticket { transform: none; } }
+    @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .side { position: static; order: -1; } .ticket { transform: none; } }
     @media (prefers-reduced-motion: reduce) { .ticket, .tbtn { transition: none; } }
   `,
 })
