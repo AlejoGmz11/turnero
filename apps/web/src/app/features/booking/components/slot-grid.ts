@@ -19,8 +19,17 @@ export interface SlotOption {
       <p class="muted empty-msg">{{ emptyText() }}</p>
     } @else {
       <div class="grid" role="group" aria-label="Horarios disponibles">
-        @for (s of slots(); track s.startAt) {
-          <button type="button" class="slot" [attr.aria-pressed]="s.startAt === selected()" (click)="pick.emit(s.startAt)">
+        @for (s of slots(); track s.startAt; let i = $index) {
+          <!-- Entran en cascada; si otro los reserva, se "caen" de la grilla en vez de desaparecer de golpe. -->
+          <button
+            type="button"
+            class="slot"
+            animate.enter="slot-in"
+            animate.leave="slot-out"
+            [style.--i]="i"
+            [attr.aria-pressed]="s.startAt === selected()"
+            (click)="pick.emit(s.startAt)"
+          >
             {{ time(s.startAt) }}
           </button>
         }
@@ -35,7 +44,15 @@ export interface SlotOption {
     .slot[aria-pressed='true'] { background: var(--accent-2); color: var(--accent-ink); box-shadow: 0 5px 0 var(--accent-edge); }
     .ph { height: 50px; }
     .empty-msg { padding: 14px 0; }
-    @media (prefers-reduced-motion: reduce) { .slot { transition: none; } }
+    .slot-in { animation: slot-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(min(var(--i, 0), 16) * 22ms); }
+    @keyframes slot-in { from { opacity: 0; transform: translateY(10px) scale(0.94); } }
+    .slot-out { animation: slot-out 0.38s cubic-bezier(0.55, 0, 1, 0.45) both; pointer-events: none; }
+    @keyframes slot-out {
+      0% { background: var(--danger); color: #fff; }
+      30% { transform: rotate(-4deg); }
+      100% { opacity: 0; transform: translateY(22px) rotate(8deg) scale(0.85); background: var(--danger); }
+    }
+    @media (prefers-reduced-motion: reduce) { .slot { transition: none; } .slot-in, .slot-out { animation: none; } }
   `,
 })
 export class SlotGrid {

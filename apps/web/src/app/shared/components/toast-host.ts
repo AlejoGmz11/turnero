@@ -21,7 +21,10 @@ import { ToastService } from '../../core/services/toast.service';
     .toast.error { background: var(--danger-soft); border-color: var(--danger); color: #ffd5db; box-shadow: 0 5px 0 #1c050a, 0 18px 40px rgb(0 0 0 / 55%); }
     .x { background: transparent; border: 0; color: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; opacity: 0.75; padding: 0; }
     @keyframes in { from { opacity: 0; transform: translateY(8px); } }
-    @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+    /* Los errores (p. ej. "te ganaron el horario") entran con un sacudón corto para que no pasen desapercibidos. */
+    .toast.error { animation: in 0.18s ease-out, shake 0.42s 0.18s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+    @keyframes shake { 15%, 85% { transform: translateX(-2px); } 30%, 70% { transform: translateX(5px); } 45%, 60% { transform: translateX(-6px); } }
+    @media (prefers-reduced-motion: reduce) { .toast, .toast.error { animation: none; } }
   `,
 })
 export class ToastHost {

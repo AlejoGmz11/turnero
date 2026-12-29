@@ -78,7 +78,7 @@ import { SlotGrid } from '../../components/slot-grid';
             @if (availability.error()) {
               <div class="notice error" role="alert">No pudimos traer los horarios.</div>
             } @else {
-              <app-slot-grid [slots]="slots()" [timezone]="biz.timezone" [selected]="selectedStart()" [loading]="availability.isLoading()" (pick)="selectedStart.set($event)" />
+              <app-slot-grid [slots]="slots()" [timezone]="biz.timezone" [selected]="selectedStart()" [loading]="availability.status() === 'loading'" (pick)="selectedStart.set($event)" />
             }
             <div class="row">
               <button type="button" class="btn primary" [disabled]="!selectedStart() || busy()" (click)="reschedule()">Confirmar cambio</button>

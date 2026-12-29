@@ -133,3 +133,8 @@ table.table { width: 100%; border-collapse: collapse; }
   h1 { font-size: 2.1rem; }
   .card { padding: 16px; }
 }
+
+/* Entrada de bloques que aparecen en respuesta a una elección (animate.enter="rise"). */
+.rise { animation: rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }

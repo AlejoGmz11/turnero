@@ -103,14 +103,14 @@ const ANY = 'any';
 
               @if (service(); as svc) {
                 <!-- 2. Día -->
-                <section class="card">
+                <section class="card" animate.enter="rise">
                   <div class="step-title"><span class="n">2</span><h2>Elegí el día</h2></div>
                   <app-day-strip [start]="today()" [count]="c.business.maxAdvanceDays > 21 ? 21 : c.business.maxAdvanceDays" [selected]="date()" (pick)="pickDate($event)" />
                 </section>
 
                 <!-- 3. Recurso -->
                 @if (serviceResources().length > 1) {
-                  <section class="card">
+                  <section class="card" animate.enter="rise">
                     <div class="step-title"><span class="n">3</span><h2>{{ c.business.kind === 'futbol5' ? '¿Qué cancha?' : '¿Con quién?' }}</h2></div>
                     <div class="chips">
                       <button type="button" class="chip" [attr.aria-pressed]="resourceId() === ANY" (click)="pickResource(ANY)">
@@ -124,7 +124,7 @@ const ANY = 'any';
                 }
 
                 <!-- 4. Horario -->
-                <section class="card">
+                <section class="card" animate.enter="rise">
                   <div class="step-title">
                     <span class="n">{{ serviceResources().length > 1 ? 4 : 3 }}</span>
                     <h2>Elegí el horario</h2>
@@ -139,7 +139,7 @@ const ANY = 'any';
                       [slots]="visibleSlots()"
                       [timezone]="c.business.timezone"
                       [selected]="selectedStart()"
-                      [loading]="availability.isLoading()"
+                      [loading]="availability.status() === 'loading'"
                       (pick)="selectedStart.set($event)"
                     />
                   }
@@ -162,7 +162,7 @@ const ANY = 'any';
                 }
 
                 @if (selectedStart()) {
-                  <form [formRoot]="customerForm" class="tform" novalidate>
+                  <form [formRoot]="customerForm" class="tform" novalidate animate.enter="rise">
                     <div class="tfield">
                       <label for="c-name">Nombre y apellido</label>
                       <input id="c-name" class="tinput" autocomplete="name" [formField]="customerForm.name" />
