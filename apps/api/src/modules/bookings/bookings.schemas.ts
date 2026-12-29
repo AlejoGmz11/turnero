@@ -55,3 +55,8 @@ export const listBookingsQuery = z.object({
 });
 
 export const idempotencyKeySchema = z.string().trim().min(8).max(128).regex(/^[\w.:-]+$/, 'Caracteres permitidos: letras, números, _ . : -');
+
+/** Turno fijo semanal: los mismos datos que una reserva + cuántas semanas (incluida la primera). */
+export const createSeriesSchema = createBookingSchema.extend({
+  weeks: z.number().int().min(2, 'Un turno fijo tiene al menos 2 semanas').max(52, 'Hasta 52 semanas (un año)'),
+});

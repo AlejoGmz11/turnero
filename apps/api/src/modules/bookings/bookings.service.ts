@@ -25,6 +25,8 @@ export interface BookingView {
   notes: string | null;
   createdAt: string;
   cancelledAt: string | null;
+  /** Si el turno es una semana de un turno fijo (serie semanal). */
+  seriesId: string | null;
   /** Solo se expone al cliente que reservó y a quien tenga su link. */
   manageToken?: string;
 }
@@ -48,6 +50,7 @@ interface BookingRow {
   request_hash: string | null;
   created_at: Date;
   cancelled_at: Date | null;
+  series_id: string | null;
 }
 
 const BOOKING_SELECT = `
@@ -71,6 +74,7 @@ function toView(r: BookingRow, opts: { withToken?: boolean } = {}): BookingView 
     notes: r.notes,
     createdAt: r.created_at.toISOString(),
     cancelledAt: r.cancelled_at?.toISOString() ?? null,
+    seriesId: r.series_id,
     ...(opts.withToken ? { manageToken: r.manage_token } : {}),
   };
 }
@@ -179,55 +183,7 @@ export async function createBooking(
 ): Promise<{ booking: BookingView; replayed: boolean }> {
   const hash = hashRequest(input);
   try {
-    return await withTransaction(async (tx) => {
-      const resource = await lockResource(tx, business.id, input.resourceId);
-      if (!resource.active) throw unprocessable('RESOURCE_INACTIVE', 'Ese recurso no está disponible para reservar');
-
-      const { rows: svc } = await tx.query<{ duration_minutes: number; active: boolean; offered: boolean }>(
-        `SELECT s.duration_minutes, s.active,
-                EXISTS (SELECT 1 FROM resource_services rs WHERE rs.service_id = s.id AND rs.resource_id = $3) AS offered
-         FROM services s WHERE s.id = $1 AND s.business_id = $2`,
-        [input.serviceId, business.id, input.resourceId],
-      );
-      if (!svc[0]) throw notFound('SERVICE_NOT_FOUND', 'El servicio no existe');
-      if (!svc[0].active) throw unprocessable('SERVICE_INACTIVE', 'El servicio no está disponible');
-      if (!svc[0].offered) throw unprocessable('SERVICE_NOT_OFFERED', 'Ese recurso no presta el servicio elegido');
-
-      // Idempotencia: si ya procesamos esta clave, devolvemos lo mismo (o rechazamos si el payload cambió).
-      if (input.idempotencyKey) {
-        const { rows } = await tx.query<BookingRow>(`${BOOKING_SELECT} WHERE b.business_id = $1 AND b.idempotency_key = $2`, [business.id, input.idempotencyKey]);
-        if (rows[0]) return replay(rows[0], hash);
-      }
-
-      const endAt = addMinutes(input.startAt, svc[0].duration_minutes);
-      await assertBookable(tx, business, input.resourceId, input.startAt, endAt, now, input.source);
-
-      const status: BookingStatus = business.autoConfirm || input.source === 'OWNER' ? 'CONFIRMED' : 'PENDING';
-      const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO bookings (business_id, resource_id, service_id, start_at, end_at, status, source,
-                               customer_name, customer_email, customer_phone, notes, manage_token, idempotency_key, request_hash)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-        [
-          business.id,
-          input.resourceId,
-          input.serviceId,
-          input.startAt,
-          endAt,
-          status,
-          input.source,
-          input.customer.name,
-          input.customer.email ?? null,
-          input.customer.phone ?? null,
-          input.notes ?? null,
-          randomBytes(24).toString('base64url'),
-          input.idempotencyKey ?? null,
-          hash,
-        ],
-      );
-      const row = await fetchRow(tx, rows[0]!.id);
-      await scheduleReminders(tx, { id: row.id, startAt: row.start_at, email: row.customer_email, phone: row.customer_phone }, now);
-      return { booking: toView(row, { withToken: true }), replayed: false };
-    });
+    return await withTransaction((tx) => insertBookingTx(tx, business, input, now, hash));
   } catch (err) {
     if (isRaceLoss(err)) throw slotTaken(input.resourceId, input.startAt);
     // Misma clave en dos recursos distintos a la vez (los locks no los ordenan): lo resuelve el índice único.
@@ -237,6 +193,67 @@ export async function createBooking(
     }
     throw err;
   }
+}
+
+/**
+ * Cuerpo de la creación, para correr DENTRO de una transacción ya abierta: lo usan la reserva
+ * individual y los turnos fijos (que crean varias semanas en la misma transacción).
+ */
+export async function insertBookingTx(
+  tx: Tx,
+  business: Business,
+  input: CreateBookingInput & { seriesId?: string },
+  now: Date,
+  hash: string = hashRequest(input),
+): Promise<{ booking: BookingView; replayed: boolean }> {
+  const resource = await lockResource(tx, business.id, input.resourceId);
+  if (!resource.active) throw unprocessable('RESOURCE_INACTIVE', 'Ese recurso no está disponible para reservar');
+
+  const { rows: svc } = await tx.query<{ duration_minutes: number; active: boolean; offered: boolean }>(
+    `SELECT s.duration_minutes, s.active,
+            EXISTS (SELECT 1 FROM resource_services rs WHERE rs.service_id = s.id AND rs.resource_id = $3) AS offered
+     FROM services s WHERE s.id = $1 AND s.business_id = $2`,
+    [input.serviceId, business.id, input.resourceId],
+  );
+  if (!svc[0]) throw notFound('SERVICE_NOT_FOUND', 'El servicio no existe');
+  if (!svc[0].active) throw unprocessable('SERVICE_INACTIVE', 'El servicio no está disponible');
+  if (!svc[0].offered) throw unprocessable('SERVICE_NOT_OFFERED', 'Ese recurso no presta el servicio elegido');
+
+  // Idempotencia: si ya procesamos esta clave, devolvemos lo mismo (o rechazamos si el payload cambió).
+  if (input.idempotencyKey) {
+    const { rows } = await tx.query<BookingRow>(`${BOOKING_SELECT} WHERE b.business_id = $1 AND b.idempotency_key = $2`, [business.id, input.idempotencyKey]);
+    if (rows[0]) return replay(rows[0], hash);
+  }
+
+  const endAt = addMinutes(input.startAt, svc[0].duration_minutes);
+  await assertBookable(tx, business, input.resourceId, input.startAt, endAt, now, input.source);
+
+  const status: BookingStatus = business.autoConfirm || input.source === 'OWNER' ? 'CONFIRMED' : 'PENDING';
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO bookings (business_id, resource_id, service_id, start_at, end_at, status, source,
+                           customer_name, customer_email, customer_phone, notes, manage_token, idempotency_key, request_hash, series_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+    [
+      business.id,
+      input.resourceId,
+      input.serviceId,
+      input.startAt,
+      endAt,
+      status,
+      input.source,
+      input.customer.name,
+      input.customer.email ?? null,
+      input.customer.phone ?? null,
+      input.notes ?? null,
+      randomBytes(24).toString('base64url'),
+      input.idempotencyKey ?? null,
+      hash,
+      input.seriesId ?? null,
+    ],
+  );
+  const row = await fetchRow(tx, rows[0]!.id);
+  await scheduleReminders(tx, { id: row.id, startAt: row.start_at, email: row.customer_email, phone: row.customer_phone }, now);
+  return { booking: toView(row, { withToken: true }), replayed: false };
 }
 
 function replay(row: BookingRow, hash: string): { booking: BookingView; replayed: boolean } {

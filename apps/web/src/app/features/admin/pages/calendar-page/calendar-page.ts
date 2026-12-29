@@ -85,7 +85,7 @@ type AgendaItem =
                       <div class="t"><strong>{{ it.from }}</strong><span>{{ it.to }}</span></div>
                       <div class="body">
                         <span class="res">{{ it.resource }}</span>
-                        <strong class="who">{{ it.booking.customer.name }}</strong>
+                        <strong class="who">@if (it.booking.seriesId) { <b class="rec" aria-label="Turno fijo semanal">↻ </b> }{{ it.booking.customer.name }}</strong>
                         <span class="small">{{ it.booking.serviceName }}{{ it.booking.status === 'PENDING' ? ' · pendiente' : '' }}</span>
                       </div>
                       <span class="chev" aria-hidden="true">›</span>
@@ -114,7 +114,7 @@ type AgendaItem =
                     @for (p of col.bookings; track p.booking.id) {
                       <button type="button" class="bk" [class.pending]="p.booking.status === 'PENDING'" [class.compact]="p.height < 48" [style.top.px]="p.top" [style.height.px]="p.height" (click)="selected.set(p.booking)">
                         <strong>{{ time(p.booking.startAt) }}–{{ time(p.booking.endAt) }}</strong>
-                        <span>{{ p.booking.customer.name }}</span>
+                        <span>@if (p.booking.seriesId) { <b class="rec" title="Turno fijo semanal" aria-label="Turno fijo semanal">↻</b> }{{ p.booking.customer.name }}</span>
                         @if (p.height >= 52) { <span class="small">{{ p.booking.serviceName }}</span> }
                       </button>
                     }
@@ -166,6 +166,7 @@ type AgendaItem =
     .sw.pending { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent-2); }
     .sw.blocked { background: repeating-linear-gradient(135deg, var(--block-a) 0 3px, var(--block-b) 3px 6px); }
     .sw.closed { background: var(--closed); border: 1px solid var(--line); }
+    .rec { font-weight: 800; margin-right: 4px; }
     .seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; }
     .seg button { background: transparent; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 8px 14px; cursor: pointer; }
     .seg button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }

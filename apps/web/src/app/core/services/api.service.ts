@@ -47,6 +47,15 @@ export class Api {
     return firstValueFrom(this.http.post<{ booking: Booking }>('/api/admin/bookings', body));
   }
 
+  /** Turno fijo semanal: crea las semanas libres y devuelve también las que se saltearon. */
+  createSeries(body: NewBookingInput & { weeks: number }): Promise<{ seriesId: string; created: Booking[]; skipped: { startAt: string; code: string; message: string }[] }> {
+    return firstValueFrom(this.http.post<{ seriesId: string; created: Booking[]; skipped: { startAt: string; code: string; message: string }[] }>('/api/admin/bookings/series', body));
+  }
+
+  cancelSeries(id: string): Promise<{ cancelled: number }> {
+    return firstValueFrom(this.http.post<{ cancelled: number }>(`/api/admin/bookings/series/${id}/cancel`, {}));
+  }
+
   confirmBooking(id: string): Promise<{ booking: Booking }> {
     return firstValueFrom(this.http.post<{ booking: Booking }>(`/api/admin/bookings/${id}/confirm`, {}));
   }

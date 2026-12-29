@@ -60,6 +60,7 @@ export interface Booking {
   notes: string | null;
   createdAt: string;
   cancelledAt: string | null;
+  seriesId: string | null;
   manageToken?: string;
 }
 

@@ -15,6 +15,9 @@ import { SlotGrid } from '../../booking/components/slot-grid';
   selector: 'app-booking-dialog',
   imports: [Dialog, StatusBadge, DayStrip, SlotGrid],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .series { color: var(--accent-text); font-weight: 600; }
+  `,
   template: `
     <app-dialog title="Detalle del turno" (closed)="closed.emit()">
       <div class="stack">
@@ -29,6 +32,7 @@ import { SlotGrid } from '../../booking/components/slot-grid';
           @if (booking().customer.email) { <div><span class="muted">Email:</span> {{ booking().customer.email }}</div> }
           @if (booking().notes) { <div><span class="muted">Comentarios:</span> {{ booking().notes }}</div> }
           <div class="muted">Cargado por {{ booking().source === 'OWNER' ? 'el negocio' : 'el cliente' }}</div>
+          @if (booking().seriesId) { <div class="series">↻ Turno fijo: se repite todas las semanas a esta hora</div> }
         </div>
 
         @if (rescheduling()) {
@@ -47,7 +51,10 @@ import { SlotGrid } from '../../booking/components/slot-grid';
               <button type="button" class="btn primary" [disabled]="busy()" (click)="confirm()">Confirmar</button>
             }
             <button type="button" class="btn" [disabled]="busy()" (click)="rescheduling.set(true)">Reprogramar</button>
-            <button type="button" class="btn danger" [disabled]="busy()" (click)="cancel()">Cancelar turno</button>
+            <button type="button" class="btn danger" [disabled]="busy()" (click)="cancel()">{{ booking().seriesId ? 'Cancelar solo esta semana' : 'Cancelar turno' }}</button>
+            @if (booking().seriesId) {
+              <button type="button" class="btn danger" [disabled]="busy()" (click)="cancelSeries()">Cancelar el turno fijo</button>
+            }
           </div>
         }
       </div>
@@ -88,6 +95,13 @@ export class BookingDialog {
   }
   protected async cancel(): Promise<void> {
     await this.run(() => this.api.cancelBooking(this.booking().id), 'Turno cancelado. El horario quedó libre.');
+  }
+  protected async cancelSeries(): Promise<void> {
+    if (!confirm('¿Cancelar todas las semanas que todavía no pasaron? Los horarios quedan libres.')) return;
+    await this.run(async () => {
+      const r = await this.api.cancelSeries(this.booking().seriesId!);
+      this.toast.info(`Se liberaron ${r.cancelled} semana(s).`);
+    }, 'Turno fijo cancelado.');
   }
   protected async reschedule(): Promise<void> {
     const startAt = this.selectedStart();

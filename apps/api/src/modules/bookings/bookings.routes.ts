@@ -12,7 +12,8 @@ import {
   listBookings,
   rescheduleBooking,
 } from './bookings.service.js';
-import { createBookingSchema, idempotencyKeySchema, listBookingsQuery, rescheduleSchema } from './bookings.schemas.js';
+import { createBookingSchema, createSeriesSchema, idempotencyKeySchema, listBookingsQuery, rescheduleSchema } from './bookings.schemas.js';
+import { cancelSeries, createSeries } from './series.service.js';
 
 function idempotencyKey(req: Request): string | undefined {
   const raw = req.header('idempotency-key');
@@ -25,6 +26,20 @@ export const bookingsAdminRouter = Router();
 bookingsAdminRouter.get('/', async (req, res) => {
   const business = await currentBusiness(req);
   res.json(await listBookings(pool, business, parse(listBookingsQuery, req.query)));
+});
+
+/**
+ * Turno fijo semanal ("todos los martes a las 21"). Responde 201 con las semanas creadas y las que
+ * se saltearon por estar ocupadas; 409 si no entró ninguna.
+ */
+bookingsAdminRouter.post('/series', async (req, res) => {
+  const business = await currentBusiness(req);
+  res.status(201).json(await createSeries(business, parse(createSeriesSchema, req.body)));
+});
+
+bookingsAdminRouter.post('/series/:id/cancel', async (req, res) => {
+  const business = await currentBusiness(req);
+  res.json(await cancelSeries(business, uuidParam(req, 'id')));
 });
 
 bookingsAdminRouter.get('/:id', async (req, res) => {

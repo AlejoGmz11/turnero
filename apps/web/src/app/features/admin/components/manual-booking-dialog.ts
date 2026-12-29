@@ -5,7 +5,7 @@ import { Api } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import type { AdminResource, AdminService, Availability } from '../../../core/models/api.models';
 import { isStaleSlot, toApiError } from '../../../core/util/api-error';
-import { todayIn } from '../../../core/util/tz';
+import { formatDateLong, localDateOf, todayIn } from '../../../core/util/tz';
 import { Dialog } from '../../../shared/components/dialog';
 import { DayStrip } from '../../booking/components/day-strip';
 import { SlotGrid } from '../../booking/components/slot-grid';
@@ -16,6 +16,14 @@ import { customerSchema, emptyCustomer, toCustomerPayload } from '../../booking/
   selector: 'app-manual-booking-dialog',
   imports: [Dialog, DayStrip, SlotGrid, FormField, FormRoot],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .repeat { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; }
+    .check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+    .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+    .weeks { display: flex; gap: 8px; align-items: center; }
+    .weeks .input { width: 80px; }
+    .repeat .small { flex-basis: 100%; }
+  `,
   template: `
     <app-dialog title="Nueva reserva" (closed)="closed.emit()">
       <div class="stack">
@@ -60,8 +68,16 @@ import { customerSchema, emptyCustomer, toCustomerPayload } from '../../booking/
                 @if (customerForm.email().touched() && customerForm.email().invalid()) { <span class="field-error">{{ customerForm.email().errors()[0].message }}</span> }
               </div>
             </div>
+            <!-- Turno fijo: la misma hora todas las semanas (típico de las canchas). -->
+            <div class="repeat">
+              <label class="check"><input type="checkbox" [checked]="repeat()" (change)="repeat.set($any($event.target).checked)" /> Repetir todas las semanas</label>
+              @if (repeat()) {
+                <label class="weeks">durante <input class="input" type="number" min="2" max="52" [value]="weeks()" (input)="weeks.set(+$any($event.target).value)" /> semanas</label>
+                <span class="small muted">Las semanas que ya estén ocupadas o bloqueadas se saltean y te avisamos cuáles.</span>
+              }
+            </div>
             <button type="submit" class="btn primary" [disabled]="customerForm().submitting()">
-              {{ customerForm().submitting() ? 'Guardando…' : 'Crear reserva' }}
+              {{ customerForm().submitting() ? 'Guardando…' : repeat() ? 'Crear turno fijo (' + weeks() + ' semanas)' : 'Crear reserva' }}
             </button>
           </form>
         }
@@ -85,6 +101,8 @@ export class ManualBookingDialog {
   protected readonly date = signal<string | null>(null);
   protected readonly selectedStart = signal<string | null>(null);
   protected readonly today = computed(() => todayIn(this.timezone()));
+  protected readonly repeat = signal(false);
+  protected readonly weeks = signal(8);
 
   protected readonly resourceOptions = computed(() =>
     this.resources().filter((r) => r.active && (!this.serviceId() || r.serviceIds.includes(this.serviceId()))),
@@ -104,8 +122,17 @@ export class ManualBookingDialog {
         const startAt = this.selectedStart();
         if (!startAt) return undefined;
         try {
-          await this.api.createManualBooking({ resourceId: this.resourceId(), serviceId: this.serviceId(), startAt, ...toCustomerPayload(this.model()) });
-          this.toast.success('Reserva creada y confirmada.');
+          const body = { resourceId: this.resourceId(), serviceId: this.serviceId(), startAt, ...toCustomerPayload(this.model()) };
+          if (this.repeat()) {
+            const weeks = Math.min(52, Math.max(2, Math.round(this.weeks() || 2)));
+            const res = await this.api.createSeries({ ...body, weeks });
+            const skipped = res.skipped.map((s) => formatDateLong(localDateOf(s.startAt, this.timezone())));
+            this.toast.success(`Turno fijo creado: ${res.created.length} semanas.`);
+            if (skipped.length) this.toast.info(`Se saltearon ${skipped.length} semana(s) ocupadas: ${skipped.join(', ')}.`);
+          } else {
+            await this.api.createManualBooking(body);
+            this.toast.success('Reserva creada y confirmada.');
+          }
           this.changed.emit();
           this.closed.emit();
         } catch (err) {
