@@ -3,8 +3,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSign
 import { RouterLink } from '@angular/router';
 import { Api } from '../../../../core/services/api.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import type { Availability, ManagedBooking } from '../../../../core/models/api.models';
+import type { Availability, Booking, ManagedBooking } from '../../../../core/models/api.models';
 import { isStaleSlot, toApiError } from '../../../../core/util/api-error';
+import { bookingEvent, downloadIcs, googleCalendarUrl, icsFilename } from '../../../../core/util/calendar-links';
 import { formatInstantLong, formatTime, localDateOf, todayIn } from '../../../../core/util/tz';
 import { StatusBadge } from '../../../../shared/components/status-badge';
 import { DayStrip } from '../../components/day-strip';
@@ -37,6 +38,12 @@ import { SlotGrid } from '../../components/slot-grid';
           </div>
           <div class="when">{{ when(b.startAt) }} – {{ time(b.endAt) }}</div>
           <div class="small muted">A nombre de {{ b.customer.name }}</div>
+          @if (b.status !== 'CANCELLED') {
+            <div class="row cal">
+              <button type="button" class="btn sm" (click)="addToCalendar(b, biz.name)">Agregar al calendario (.ics)</button>
+              <a class="btn sm" [href]="googleUrl(b, biz.name)" target="_blank" rel="noopener">Google Calendar</a>
+            </div>
+          }
 
           @if (b.status === 'PENDING') {
             <div class="notice warn">Pendiente de confirmación del negocio.</div>
@@ -163,6 +170,13 @@ export class ManagePage {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected addToCalendar(b: Booking, businessName: string): void {
+    downloadIcs(bookingEvent(b, businessName), icsFilename(businessName));
+  }
+  protected googleUrl(b: Booking, businessName: string): string {
+    return googleCalendarUrl(bookingEvent(b, businessName));
   }
 
   protected when(iso: string): string {

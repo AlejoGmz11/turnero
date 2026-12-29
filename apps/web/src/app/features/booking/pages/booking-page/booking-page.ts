@@ -6,6 +6,7 @@ import { Api } from '../../../../core/services/api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import type { Availability, Booking, Catalog } from '../../../../core/models/api.models';
 import { isRetryable, isStaleSlot, toApiError } from '../../../../core/util/api-error';
+import { bookingEvent, downloadIcs, googleCalendarUrl, icsFilename } from '../../../../core/util/calendar-links';
 import { newIdempotencyKey } from '../../../../core/util/idempotency-key';
 import { formatInstantLong, formatMoney, formatTime, todayIn } from '../../../../core/util/tz';
 import { DayStrip } from '../../components/day-strip';
@@ -59,7 +60,9 @@ const ANY = 'any';
 
         @if (confirmed(); as done) {
           <section class="done" aria-live="polite">
-            <div class="ticket flat-ticket">
+            <div class="slot-mouth" aria-hidden="true"></div>
+            <div class="ticket flat-ticket printed">
+              <div class="stamp" aria-hidden="true">{{ done.status === 'CONFIRMED' ? '¡Listo!' : 'Recibida' }}</div>
               <div class="k">{{ done.status === 'CONFIRMED' ? 'Turno confirmado' : 'Reserva recibida' }}</div>
               <div class="big">{{ done.serviceName }} · {{ done.resourceName }}</div>
               <div class="when">{{ when(done.startAt) }} – {{ time(done.endAt) }}</div>
@@ -67,12 +70,18 @@ const ANY = 'any';
               <div class="note">
                 A nombre de <strong>{{ done.customer.name }}</strong>.
                 {{ done.status === 'CONFIRMED' ? '' : 'Queda pendiente de confirmación del negocio.' }}
-                Guardá el link para ver, reprogramar o cancelar tu turno (hasta {{ c.business.cancelLimitHours }} h antes).
+                Con este link podés ver, reprogramar o cancelar tu turno (hasta {{ c.business.cancelLimitHours }} h antes).
                 Si dejaste email o teléfono, también te enviamos recordatorios.
               </div>
-              <div class="row">
+              <div class="linkbox">
+                <input class="tinput mono" readonly [value]="manageUrl(done)" aria-label="Link para gestionar tu turno" (focus)="$any($event.target).select()" />
+                <button type="button" class="tbtn dark" (click)="copyLink(done)">{{ copied() ? '¡Copiado!' : 'Copiar link' }}</button>
+              </div>
+              <div class="row wrap">
                 <a class="tbtn dark" [routerLink]="['/manage', done.manageToken]">Ver mi turno</a>
-                <button type="button" class="tbtn" (click)="startOver()">Reservar otro</button>
+                <button type="button" class="tbtn" (click)="addToCalendar(done, c.business.name)">Descargar .ics</button>
+                <a class="tbtn" [href]="googleUrl(done, c.business.name)" target="_blank" rel="noopener">Google Calendar</a>
+                <button type="button" class="tbtn ghost" (click)="startOver()">Reservar otro</button>
               </div>
             </div>
           </section>
@@ -225,7 +234,20 @@ const ANY = 'any';
     .tbtn.block { width: 100%; padding: 15px; font-size: 1.15rem; }
     .tbtn:disabled { opacity: 0.6; cursor: not-allowed; }
     @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .side { position: static; order: -1; } .ticket { transform: none; } }
-    @media (prefers-reduced-motion: reduce) { .ticket, .tbtn { transition: none; } }
+    /* Pantalla de éxito: el ticket "sale impreso" de una ranura y le cae un sello. */
+    .done { position: relative; max-width: 640px; margin: 8px auto 0; }
+    .slot-mouth { height: 14px; border-radius: 999px; background: #000814; box-shadow: inset 0 3px 6px rgb(0 0 0 / 80%), 0 1px 0 var(--line); margin: 0 -10px -7px; position: relative; z-index: 2; }
+    .printed { position: relative; margin-top: 0; animation: print 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top center; }
+    @keyframes print { from { clip-path: inset(0 0 100% 0); transform: translateY(-24px); } to { clip-path: inset(0 0 -40px 0); transform: rotateY(-3deg) rotateX(2deg); } }
+    .stamp { position: absolute; top: 22px; right: 22px; border: 4px solid #000814; border-radius: 12px; padding: 4px 12px; font-family: var(--display); font-weight: 800; font-size: 1.5rem; text-transform: uppercase; transform: rotate(-12deg); opacity: 0.85; animation: stamp 0.45s 0.85s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+    @keyframes stamp { from { transform: rotate(-12deg) scale(2.2); opacity: 0; } to { transform: rotate(-12deg) scale(1); opacity: 0.85; } }
+    .linkbox { display: flex; gap: 8px; }
+    .linkbox .tinput { flex: 1; min-width: 0; font-size: 0.85rem; }
+    .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; }
+    .wrap { flex-wrap: wrap; gap: 10px; }
+    .tbtn.ghost { border-color: transparent; text-decoration: underline; }
+    @media (max-width: 560px) { .linkbox { flex-direction: column; } .stamp { font-size: 1.1rem; top: 14px; right: 14px; } }
+    @media (prefers-reduced-motion: reduce) { .ticket, .tbtn { transition: none; } .printed, .stamp { animation: none; } }
   `,
 })
 export class BookingPage {
@@ -369,6 +391,32 @@ export class BookingPage {
       }
       this.toast.error(e.message);
       return { kind: e.code, message: e.message };
+    }
+  }
+
+  // ── Pantalla de éxito ──────────────────────────────────────
+  protected readonly copied = signal(false);
+
+  protected manageUrl(b: Booking): string {
+    return `${location.origin}/manage/${b.manageToken}`;
+  }
+
+  protected addToCalendar(b: Booking, businessName: string): void {
+    downloadIcs(bookingEvent(b, businessName), icsFilename(businessName));
+  }
+
+  protected googleUrl(b: Booking, businessName: string): string {
+    return googleCalendarUrl(bookingEvent(b, businessName));
+  }
+
+  protected async copyLink(b: Booking): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.manageUrl(b));
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 2000);
+    } catch {
+      // Sin permiso de portapapeles (o fuera de HTTPS): el campo queda seleccionable a mano.
+      this.toast.info('No pudimos copiar automáticamente: seleccioná el link y copialo.');
     }
   }
 
