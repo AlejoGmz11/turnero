@@ -1,12 +1,12 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../../../core/services/api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import type { Availability, Booking, ManagedBooking } from '../../../../core/models/api.models';
 import { isStaleSlot, toApiError } from '../../../../core/util/api-error';
 import { bookingEvent, downloadIcs, googleCalendarUrl, icsFilename } from '../../../../core/util/calendar-links';
-import { formatInstantLong, formatTime, localDateOf, todayIn } from '../../../../core/util/tz';
+import { formatInstantLong, formatMoney, formatTime, localDateOf, todayIn } from '../../../../core/util/tz';
 import { StatusBadge } from '../../../../shared/components/status-badge';
 import { ThemeToggle } from '../../../../shared/components/theme-toggle';
 import { DayStrip } from '../../components/day-strip';
@@ -50,8 +50,24 @@ import { SlotGrid } from '../../components/slot-grid';
             </div>
           }
 
-          @if (b.status === 'PENDING') {
+          @if (b.payment.status === 'PENDING' && b.status === 'PENDING') {
+            <div class="notice warn pay" role="status">
+              @if (pago() === '1') {
+                <strong>Estamos esperando la confirmación del pago…</strong> Apenas Mercado Pago nos avise, el turno queda confirmado (se actualiza solo).
+              } @else {
+                <strong>Falta pagar la seña de {{ money(b.payment.depositCents) }}</strong> para confirmar el turno.
+                Te lo guardamos hasta las {{ time(b.payment.dueAt!) }}; después se libera.
+              }
+              <div><button type="button" class="btn primary" [disabled]="busy()" (click)="pay()">Pagar seña con Mercado Pago</button></div>
+            </div>
+          } @else if (b.status === 'PENDING') {
             <div class="notice warn">Pendiente de confirmación del negocio.</div>
+          }
+          @if (b.payment.status === 'PAID') {
+            <div class="notice ok">Seña de {{ money(b.payment.depositCents) }} pagada. ¡Turno confirmado!</div>
+          }
+          @if (b.payment.status === 'EXPIRED' && b.status === 'CANCELLED') {
+            <div class="notice error">No se pagó la seña a tiempo y el turno se liberó.</div>
           }
           @if (b.status === 'CANCELLED') {
             <div class="notice info">Este turno fue cancelado. El horario quedó libre.</div>
@@ -104,11 +120,27 @@ import { SlotGrid } from '../../components/slot-grid';
 })
 export class ManagePage {
   readonly token = input.required<string>();
+  /** `?pago=1`: volvió de Mercado Pago; mientras el webhook no llegue, se refresca solo. */
+  readonly pago = input<string | undefined>();
 
   private readonly api = inject(Api);
   private readonly toast = inject(ToastService);
 
   protected readonly managed = httpResource<ManagedBooking>(() => `/api/public/manage/${this.token()}`);
+
+  constructor() {
+    // Volvió del checkout con la seña todavía pendiente: se consulta cada 3 s durante un minuto.
+    effect((onCleanup) => {
+      if (this.pago() !== '1') return;
+      let tries = 0;
+      const timer = setInterval(() => {
+        const v = this.managed.hasValue() ? this.managed.value().booking : null;
+        if (++tries > 20 || (v && v.payment.status !== 'PENDING')) return clearInterval(timer);
+        this.managed.reload();
+      }, 3000);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
 
   protected readonly rescheduling = signal(false);
   protected readonly confirmingCancel = signal(false);
@@ -182,6 +214,19 @@ export class ManagePage {
   }
   protected googleUrl(b: Booking, businessName: string): string {
     return googleCalendarUrl(bookingEvent(b, businessName));
+  }
+
+  protected readonly money = formatMoney;
+
+  protected async pay(): Promise<void> {
+    this.busy.set(true);
+    try {
+      location.assign((await this.api.payByToken(this.token())).checkoutUrl);
+    } catch (err) {
+      this.toast.error(toApiError(err).message);
+      this.managed.reload();
+      this.busy.set(false);
+    }
   }
 
   protected when(iso: string): string {

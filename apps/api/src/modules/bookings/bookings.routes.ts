@@ -14,6 +14,7 @@ import {
 } from './bookings.service.js';
 import { createBookingSchema, createSeriesSchema, idempotencyKeySchema, listBookingsQuery, rescheduleSchema } from './bookings.schemas.js';
 import { cancelSeries, createSeries } from './series.service.js';
+import { startCheckout } from '../payments/payments.service.js';
 
 function idempotencyKey(req: Request): string | undefined {
   const raw = req.header('idempotency-key');
@@ -78,6 +79,10 @@ export async function publicCreateBooking(req: Request, res: Response, businessS
   const body = parse(createBookingSchema, req.body);
   const { booking, replayed } = await createBooking(business, { ...body, idempotencyKey: idempotencyKey(req), source: 'CUSTOMER' });
   if (replayed) res.setHeader('Idempotent-Replay', 'true');
+  // Seña: el turno quedó retenido; se arma el checkout y el front redirige a pagar.
+  if (booking.payment.status === 'PENDING' && !booking.payment.checkoutUrl) {
+    booking.payment.checkoutUrl = (await startCheckout(business, booking.id)).checkoutUrl;
+  }
   res.status(replayed ? 200 : 201).json({ booking, replayed });
 }
 
@@ -91,6 +96,13 @@ manageRouter.get('/:token', async (req, res) => {
     booking,
     business: { slug: business.slug, name: business.name, timezone: business.timezone, cancelLimitHours: business.cancelLimitHours },
   });
+});
+
+/** Volver a intentar el pago de la seña (p. ej. si cerró la pestaña de Mercado Pago). */
+manageRouter.post('/:token/pay', async (req, res) => {
+  const { booking, businessId } = await findBookingByToken(pool, req.params.token!);
+  const business = await findBusinessById(pool, businessId);
+  res.json(await startCheckout(business, booking.id));
 });
 
 manageRouter.post('/:token/cancel', async (req, res) => {

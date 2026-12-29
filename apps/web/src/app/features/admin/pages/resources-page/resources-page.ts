@@ -131,20 +131,21 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
           @if (services.hasValue()) {
             <div class="table-wrap">
               <table class="table">
-                <thead><tr><th>Servicio</th><th>Duración (min)</th><th>Precio ($)</th><th>Estado</th></tr></thead>
+                <thead><tr><th>Servicio</th><th>Duración (min)</th><th>Precio ($)</th><th>Seña online ($)</th><th>Estado</th></tr></thead>
                 <tbody>
                   @for (s of services.value().services; track s.id) {
                     <tr>
                       <td><input class="input" [value]="s.name" aria-label="Nombre" (change)="saveService(s, { name: $any($event.target).value })" /></td>
                       <td><input class="input" style="width: 100px" type="number" min="5" max="480" step="5" [value]="s.durationMinutes" aria-label="Duración" (change)="saveService(s, { durationMinutes: +$any($event.target).value })" /></td>
                       <td><input class="input" style="width: 130px" type="number" min="0" step="100" [value]="s.priceCents / 100" aria-label="Precio" (change)="saveService(s, { priceCents: Math.round(+$any($event.target).value * 100) })" /></td>
+                      <td><input class="input" style="width: 130px" type="number" min="0" step="100" [value]="s.depositCents / 100" aria-label="Seña online" title="0 = sin seña. Con seña, el turno se confirma solo cuando se paga." (change)="saveService(s, { depositCents: Math.round(+$any($event.target).value * 100) })" /></td>
                       <td><button type="button" class="btn sm" [class.danger]="s.active" (click)="saveService(s, { active: !s.active })">{{ s.active ? 'Desactivar' : 'Activar' }}</button></td>
                     </tr>
                   }
                 </tbody>
               </table>
             </div>
-            <p class="small muted" style="margin-top: 10px">Cambiar la duración no afecta a los turnos ya tomados. Para que un recurso preste un servicio nuevo, marcalo en "Recursos y horarios".</p>
+            <p class="small muted" style="margin-top: 10px">Cambiar la duración no afecta a los turnos ya tomados. Para que un recurso preste un servicio nuevo, marcalo en "Recursos y horarios". Con seña online, la reserva retiene el horario unos minutos y se confirma sola al pagarse.</p>
           }
         </section>
       }
@@ -284,7 +285,7 @@ export class ResourcesPage {
     }, 'Servicio creado. Asignalo a los recursos que lo presten.');
   }
 
-  protected async saveService(s: AdminService, patch: Partial<Pick<AdminService, 'name' | 'durationMinutes' | 'priceCents' | 'active'>>): Promise<void> {
+  protected async saveService(s: AdminService, patch: Partial<Pick<AdminService, 'name' | 'durationMinutes' | 'priceCents' | 'depositCents' | 'active'>>): Promise<void> {
     await this.attempt(async () => {
       await this.api.updateService(s.id, patch);
       this.services.reload();

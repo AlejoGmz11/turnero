@@ -25,6 +25,8 @@ export const createServiceSchema = z.object({
   name: z.string().trim().min(1).max(80),
   durationMinutes: z.number().int().min(5).max(480),
   priceCents: z.number().int().min(0).default(0),
+  /** Seña online que se cobra al reservar (0 = sin seña). */
+  depositCents: z.number().int().min(0).max(100_000_000).default(0),
 });
 
 export const updateServiceSchema = createServiceSchema.partial().extend({ active: z.boolean().optional() });

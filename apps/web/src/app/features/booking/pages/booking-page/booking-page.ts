@@ -173,6 +173,9 @@ const ANY = 'any';
                   <div class="when">{{ selectedStart() ? when(selectedStart()!) : 'Todavía no elegiste día y hora' }}</div>
                   <div class="cut"></div>
                   <div class="line"><span>{{ svc.name }} · {{ svc.durationMinutes }} min</span><strong>{{ money(svc.priceCents) }}</strong></div>
+                  @if (svc.depositCents > 0) {
+                    <div class="line deposit"><span>Seña online para reservar</span><strong>{{ money(svc.depositCents) }}</strong></div>
+                  }
                 } @else {
                   <div class="big">Elegí un servicio</div>
                   <div class="when">Empezá por el paso 1</div>
@@ -207,7 +210,7 @@ const ANY = 'any';
                     </div>
                     <p class="tsmall">Con tu email o celular te mandamos recordatorios 24 h y 2 h antes del turno.</p>
                     <button type="submit" class="tbtn dark block" [disabled]="customerForm().submitting()">
-                      {{ customerForm().submitting() ? 'Reservando…' : 'Confirmar reserva' }}
+                      {{ customerForm().submitting() ? 'Reservando…' : (service()?.depositCents ?? 0) > 0 ? 'Reservar y pagar seña' : 'Confirmar reserva' }}
                     </button>
                   </form>
                 } @else {
@@ -236,6 +239,7 @@ const ANY = 'any';
     .cut { border-top: 3px dashed #000814; margin: 2px 0; }
     .line { display: flex; justify-content: space-between; gap: 12px; font-weight: 500; }
     .note { font-size: 0.95rem; line-height: 1.5; }
+    .line.deposit { font-size: 0.9rem; padding: 6px 10px; margin: 0 -10px; border-radius: 10px; background: rgb(0 8 20 / 8%); }
     .tform { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
     .tfield { display: flex; flex-direction: column; gap: 4px; }
     .tfield label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -400,6 +404,11 @@ export class BookingPage {
     try {
       const { booking } = await this.api.createPublicBooking(this.slug(), body, key);
       this.pending = null;
+      // Con seña: el horario quedó retenido unos minutos; se sigue en el checkout de Mercado Pago.
+      if (booking.payment.status === 'PENDING' && booking.payment.checkoutUrl) {
+        location.assign(booking.payment.checkoutUrl);
+        return undefined;
+      }
       this.confirmed.set(booking);
       // Se limpia ANTES de recargar: el horario recién reservado deja de estar libre y no debe leerse como "me lo ganaron".
       this.selectedStart.set(null);

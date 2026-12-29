@@ -38,6 +38,15 @@ export class Api {
     return firstValueFrom(this.http.post<{ id: string; date: string }>(`/api/public/${slug}/waitlist`, body));
   }
 
+  /** Reintentar el pago de la seña: devuelve adónde mandar al cliente. */
+  payByToken(token: string): Promise<{ checkoutUrl: string; dueAt: string }> {
+    return firstValueFrom(this.http.post<{ checkoutUrl: string; dueAt: string }>(`/api/public/manage/${token}/pay`, {}));
+  }
+
+  approveMockPayment(bookingId: string, ref: string): Promise<{ outcome: string }> {
+    return firstValueFrom(this.http.post<{ outcome: string }>(`/api/payments/mock/${bookingId}/approve`, { ref }));
+  }
+
   cancelByToken(token: string): Promise<{ booking: Booking }> {
     return firstValueFrom(this.http.post<{ booking: Booking }>(`/api/public/manage/${token}/cancel`, {}));
   }
@@ -89,7 +98,7 @@ export class Api {
     return firstValueFrom(this.http.post<{ service: AdminService }>('/api/admin/services', body));
   }
 
-  updateService(id: string, patch: Partial<Pick<AdminService, 'name' | 'durationMinutes' | 'priceCents' | 'active'>>): Promise<{ service: AdminService }> {
+  updateService(id: string, patch: Partial<Pick<AdminService, 'name' | 'durationMinutes' | 'priceCents' | 'depositCents' | 'active'>>): Promise<{ service: AdminService }> {
     return firstValueFrom(this.http.patch<{ service: AdminService }>(`/api/admin/services/${id}`, patch));
   }
 

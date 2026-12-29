@@ -44,7 +44,7 @@ publicRouter.get('/:slug', async (req, res) => {
       maxAdvanceDays: business.maxAdvanceDays,
       cancelLimitHours: business.cancelLimitHours,
     },
-    services: services.map((s) => ({ id: s.id, name: s.name, durationMinutes: s.durationMinutes, priceCents: s.priceCents, resourceIds: s.resourceIds })),
+    services: services.map((s) => ({ id: s.id, name: s.name, durationMinutes: s.durationMinutes, priceCents: s.priceCents, depositCents: s.depositCents, resourceIds: s.resourceIds })),
     resources: resources.map((r) => ({ id: r.id, name: r.name, description: r.description })),
   });
 });

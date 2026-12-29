@@ -5,6 +5,7 @@ export const routes: Routes = [
   { path: '', title: 'Turnero', loadComponent: () => import('./features/home/pages/home-page/home-page').then((m) => m.HomePage) },
   { path: 'b/:slug', title: 'Reservar turno', loadComponent: () => import('./features/booking/pages/booking-page/booking-page').then((m) => m.BookingPage) },
   { path: 'manage/:token', title: 'Mi turno', loadComponent: () => import('./features/booking/pages/manage-page/manage-page').then((m) => m.ManagePage) },
+  { path: 'pago-simulado/:id', title: 'Pagar seña', loadComponent: () => import('./features/booking/pages/mock-checkout-page/mock-checkout-page').then((m) => m.MockCheckoutPage) },
   { path: 'registro', title: 'Sumá tu negocio', loadComponent: () => import('./features/admin/pages/register-page/register-page').then((m) => m.RegisterPage) },
   { path: 'admin/login', title: 'Ingresar', loadComponent: () => import('./features/admin/pages/login-page/login-page').then((m) => m.LoginPage) },
   {

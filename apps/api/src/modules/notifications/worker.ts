@@ -5,6 +5,7 @@ import { addMinutes } from '../../shared/time.js';
 import type { Channel, NotificationKind, OutgoingMessage, ProviderRegistry, ReminderKind } from './provider.js';
 import { getProviders } from './registry.js';
 import { buildReminder, buildWaitlistOpening } from './templates.js';
+import { expireUnpaid } from '../payments/payments.service.js';
 
 export interface WorkerSummary {
   sent: number;
@@ -175,6 +176,9 @@ export function startWorker(intervalMs: number = env.WORKER_INTERVAL_MS): () => 
     if (running) return; // no solapar ciclos si uno tarda más que el intervalo
     running = true;
     try {
+      // Primero se liberan los horarios con seña vencida (eso puede encolar avisos de lista de espera).
+      const expired = await expireUnpaid();
+      if (expired) logger.info('Reservas con seña vencida liberadas', { expired });
       const s = await processDueNotifications();
       if (s.sent || s.failed || s.skipped) logger.info('Worker de recordatorios', { ...s });
     } catch (err) {

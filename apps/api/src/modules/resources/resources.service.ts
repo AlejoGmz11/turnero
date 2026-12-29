@@ -18,6 +18,7 @@ export interface Service {
   name: string;
   durationMinutes: number;
   priceCents: number;
+  depositCents: number;
   active: boolean;
   resourceIds: string[];
 }
@@ -158,12 +159,13 @@ interface ServiceRow {
   name: string;
   duration_minutes: number;
   price_cents: number;
+  deposit_cents: number;
   active: boolean;
   resource_ids: string[];
 }
 
 const SERVICE_SELECT = `
-  SELECT s.id, s.name, s.duration_minutes, s.price_cents, s.active,
+  SELECT s.id, s.name, s.duration_minutes, s.price_cents, s.deposit_cents, s.active,
          COALESCE(array_agg(rs.resource_id) FILTER (WHERE rs.resource_id IS NOT NULL), '{}') AS resource_ids
   FROM services s
   LEFT JOIN resource_services rs ON rs.service_id = s.id`;
@@ -173,6 +175,7 @@ const toService = (r: ServiceRow): Service => ({
   name: r.name,
   durationMinutes: r.duration_minutes,
   priceCents: r.price_cents,
+  depositCents: r.deposit_cents,
   active: r.active,
   resourceIds: r.resource_ids,
 });
@@ -187,11 +190,11 @@ export async function listServices(db: Db, businessId: string, opts: { onlyActiv
 
 export async function createService(
   businessId: string,
-  input: { name: string; durationMinutes: number; priceCents: number },
+  input: { name: string; durationMinutes: number; priceCents: number; depositCents?: number },
 ): Promise<Service> {
   const { rows } = await pool.query<{ id: string }>(
-    'INSERT INTO services (business_id, name, duration_minutes, price_cents) VALUES ($1, $2, $3, $4) RETURNING id',
-    [businessId, input.name, input.durationMinutes, input.priceCents],
+    'INSERT INTO services (business_id, name, duration_minutes, price_cents, deposit_cents) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+    [businessId, input.name, input.durationMinutes, input.priceCents, input.depositCents ?? 0],
   );
   return getService(pool, businessId, rows[0]!.id);
 }
@@ -205,16 +208,17 @@ export async function getService(db: Db, businessId: string, id: string): Promis
 export async function updateService(
   businessId: string,
   id: string,
-  patch: { name?: string; durationMinutes?: number; priceCents?: number; active?: boolean },
+  patch: { name?: string; durationMinutes?: number; priceCents?: number; depositCents?: number; active?: boolean },
 ): Promise<Service> {
   const { rowCount } = await pool.query(
     `UPDATE services SET
        name = COALESCE($3, name),
        duration_minutes = COALESCE($4, duration_minutes),
        price_cents = COALESCE($5, price_cents),
-       active = COALESCE($6, active)
+       active = COALESCE($6, active),
+       deposit_cents = COALESCE($7, deposit_cents)
      WHERE id = $1 AND business_id = $2`,
-    [id, businessId, patch.name ?? null, patch.durationMinutes ?? null, patch.priceCents ?? null, patch.active ?? null],
+    [id, businessId, patch.name ?? null, patch.durationMinutes ?? null, patch.priceCents ?? null, patch.active ?? null, patch.depositCents ?? null],
   );
   if (!rowCount) throw notFound('SERVICE_NOT_FOUND', 'El servicio no existe');
   return getService(pool, businessId, id);

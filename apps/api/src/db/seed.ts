@@ -27,6 +27,8 @@ interface BusinessSeed {
   services: { name: string; durationMinutes: number; priceCents: number }[];
   resources: { name: string; description?: string; rules: { weekdays: number[]; windows: [string, string][] }[] }[];
   demoCustomers: { name: string; email?: string; phone?: string }[];
+  /** Seña online por turno (centavos). */
+  depositCents?: number;
 }
 
 const weekdays = [1, 2, 3, 4, 5];
@@ -41,6 +43,7 @@ const SEEDS: BusinessSeed[] = [
     autoConfirm: false, // el complejo confirma cada reserva a mano (seña)
     minLeadMinutes: 60,
     cancelLimitHours: 12,
+    depositCents: 500_000, // seña de $5.000 por Mercado Pago (simulado en la demo)
     owner: { name: 'Dueño La Doce', email: 'owner@futbol5.demo' },
     services: [{ name: 'Turno de 1 hora', durationMinutes: 60, priceCents: 2_400_000 }],
     resources: [
@@ -124,6 +127,8 @@ async function seedBusiness(seed: BusinessSeed): Promise<void> {
   }
 
   await seedDemoBookings(seed);
+  // La seña se activa DESPUÉS de los turnos de ejemplo (si no, nacerían esperando un pago que nadie hace).
+  if (seed.depositCents) await pool.query('UPDATE services SET deposit_cents = $2 WHERE business_id = $1', [businessId, seed.depositCents]);
   console.log(`✔ ${seed.name}: ${seed.resources.length} recursos, ${seed.services.length} servicios, owner ${seed.owner.email}`);
 }
 

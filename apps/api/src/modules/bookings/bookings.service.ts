@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { env } from '../../config/env.js';
 import type { Db, Tx } from '../../shared/db.js';
 import { pool, withTransaction } from '../../shared/db.js';
 import { AppError, conflict, isRaceLoss, isUniqueViolation, notFound, unprocessable } from '../../shared/errors.js';
@@ -11,6 +12,7 @@ import { notifyWaitlist } from '../waitlist/waitlist.service.js';
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
 export type Actor = 'OWNER' | 'CUSTOMER';
+export type PaymentStatus = 'NOT_REQUIRED' | 'PENDING' | 'PAID' | 'EXPIRED';
 
 export interface BookingView {
   id: string;
@@ -28,6 +30,8 @@ export interface BookingView {
   cancelledAt: string | null;
   /** Si el turno es una semana de un turno fijo (serie semanal). */
   seriesId: string | null;
+  /** Seña online: NOT_REQUIRED si el servicio no la pide. La URL de pago solo va con el token. */
+  payment: { status: PaymentStatus; depositCents: number; dueAt: string | null; paidAt: string | null; checkoutUrl?: string | null };
   /** Solo se expone al cliente que reservó y a quien tenga su link. */
   manageToken?: string;
 }
@@ -52,6 +56,11 @@ interface BookingRow {
   created_at: Date;
   cancelled_at: Date | null;
   series_id: string | null;
+  deposit_cents: number;
+  payment_status: PaymentStatus;
+  payment_due_at: Date | null;
+  payment_url: string | null;
+  paid_at: Date | null;
 }
 
 const BOOKING_SELECT = `
@@ -76,6 +85,13 @@ function toView(r: BookingRow, opts: { withToken?: boolean } = {}): BookingView 
     createdAt: r.created_at.toISOString(),
     cancelledAt: r.cancelled_at?.toISOString() ?? null,
     seriesId: r.series_id,
+    payment: {
+      status: r.payment_status,
+      depositCents: r.deposit_cents,
+      dueAt: r.payment_due_at?.toISOString() ?? null,
+      paidAt: r.paid_at?.toISOString() ?? null,
+      ...(opts.withToken ? { checkoutUrl: r.payment_status === 'PENDING' ? r.payment_url : null } : {}),
+    },
     ...(opts.withToken ? { manageToken: r.manage_token } : {}),
   };
 }
@@ -210,8 +226,8 @@ export async function insertBookingTx(
   const resource = await lockResource(tx, business.id, input.resourceId);
   if (!resource.active) throw unprocessable('RESOURCE_INACTIVE', 'Ese recurso no está disponible para reservar');
 
-  const { rows: svc } = await tx.query<{ duration_minutes: number; active: boolean; offered: boolean }>(
-    `SELECT s.duration_minutes, s.active,
+  const { rows: svc } = await tx.query<{ duration_minutes: number; active: boolean; offered: boolean; deposit_cents: number }>(
+    `SELECT s.duration_minutes, s.active, s.deposit_cents,
             EXISTS (SELECT 1 FROM resource_services rs WHERE rs.service_id = s.id AND rs.resource_id = $3) AS offered
      FROM services s WHERE s.id = $1 AND s.business_id = $2`,
     [input.serviceId, business.id, input.resourceId],
@@ -229,11 +245,15 @@ export async function insertBookingTx(
   const endAt = addMinutes(input.startAt, svc[0].duration_minutes);
   await assertBookable(tx, business, input.resourceId, input.startAt, endAt, now, input.source);
 
-  const status: BookingStatus = business.autoConfirm || input.source === 'OWNER' ? 'CONFIRMED' : 'PENDING';
+  // Seña: si el servicio la pide y reserva el cliente, el turno queda PENDIENTE reteniendo el horario
+  // hasta que llegue el pago (o se libera al vencer). El dueño que carga a mano no pasa por la seña.
+  const needsDeposit = input.source === 'CUSTOMER' && svc[0].deposit_cents > 0;
+  const status: BookingStatus = needsDeposit ? 'PENDING' : business.autoConfirm || input.source === 'OWNER' ? 'CONFIRMED' : 'PENDING';
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO bookings (business_id, resource_id, service_id, start_at, end_at, status, source,
-                           customer_name, customer_email, customer_phone, notes, manage_token, idempotency_key, request_hash, series_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+                           customer_name, customer_email, customer_phone, notes, manage_token, idempotency_key, request_hash, series_id,
+                           deposit_cents, payment_status, payment_due_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
     [
       business.id,
       input.resourceId,
@@ -250,6 +270,9 @@ export async function insertBookingTx(
       input.idempotencyKey ?? null,
       hash,
       input.seriesId ?? null,
+      needsDeposit ? svc[0].deposit_cents : 0,
+      needsDeposit ? 'PENDING' : 'NOT_REQUIRED',
+      needsDeposit ? addMinutes(now, env.PAYMENT_HOLD_MINUTES) : null,
     ],
   );
   const row = await fetchRow(tx, rows[0]!.id);

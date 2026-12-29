@@ -44,6 +44,15 @@ const schema = z.object({
   WHATSAPP_TEMPLATE_NAME: z.string().default(''),
   WHATSAPP_TEMPLATE_LANG: z.string().default('es_AR'),
 
+  // Seña online. mock = checkout simulado (desarrollo, sin credenciales); mercadopago = Checkout Pro real.
+  PAYMENT_PROVIDER: z.enum(['mock', 'mercadopago']).default('mock'),
+  MP_ACCESS_TOKEN: z.string().default(''),
+  MP_WEBHOOK_SECRET: z.string().default(''),
+  /** URL pública de la API (la usa Mercado Pago para el webhook). */
+  PUBLIC_API_URL: z.string().default('http://localhost:3000'),
+  /** Minutos que se retiene el horario esperando la seña. */
+  PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(5).max(120).default(15),
+
   WORKER_ENABLED: bool('true'),
   WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),
   NOTIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(3),

@@ -24,6 +24,8 @@ export interface PublicService {
   name: string;
   durationMinutes: number;
   priceCents: number;
+  /** Seña que se paga online al reservar (0 = sin seña). */
+  depositCents: number;
   resourceIds: string[];
 }
 
@@ -61,6 +63,7 @@ export interface Booking {
   createdAt: string;
   cancelledAt: string | null;
   seriesId: string | null;
+  payment: { status: 'NOT_REQUIRED' | 'PENDING' | 'PAID' | 'EXPIRED'; depositCents: number; dueAt: string | null; paidAt: string | null; checkoutUrl?: string | null };
   manageToken?: string;
 }
 
@@ -95,6 +98,7 @@ export interface AdminService {
   name: string;
   durationMinutes: number;
   priceCents: number;
+  depositCents: number;
   active: boolean;
   resourceIds: string[];
 }
