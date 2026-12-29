@@ -53,7 +53,7 @@ const SKIP_REASONS: Record<string, string> = {
                   @for (n of list.value().notifications; track n.id) {
                     <tr>
                       <td class="nowrap">{{ when(n.scheduledFor) }}</td>
-                      <td>{{ n.kind === 'REMINDER_24H' ? '24 h antes' : '2 h antes' }}</td>
+                      <td>{{ n.kind === 'REMINDER_24H' ? '24 h antes' : n.kind === 'REMINDER_2H' ? '2 h antes' : 'Lista de espera' }}</td>
                       <td>{{ n.channel === 'EMAIL' ? 'Email' : 'WhatsApp' }}</td>
                       <td>{{ n.customerName }}<div class="small muted">turno {{ when(n.bookingStartAt) }}</div></td>
                       <td><app-status-badge [status]="n.status" /></td>

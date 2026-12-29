@@ -2,9 +2,9 @@ import { env } from '../../config/env.js';
 import { withTransaction } from '../../shared/db.js';
 import { logger } from '../../shared/logger.js';
 import { addMinutes } from '../../shared/time.js';
-import type { Channel, ProviderRegistry, ReminderKind } from './provider.js';
+import type { Channel, NotificationKind, OutgoingMessage, ProviderRegistry, ReminderKind } from './provider.js';
 import { getProviders } from './registry.js';
-import { buildReminder } from './templates.js';
+import { buildReminder, buildWaitlistOpening } from './templates.js';
 
 export interface WorkerSummary {
   sent: number;
@@ -15,7 +15,7 @@ export interface WorkerSummary {
 interface DueJob {
   id: string;
   channel: Channel;
-  kind: ReminderKind;
+  kind: NotificationKind;
   attempts: number;
   booking_status: 'PENDING' | 'CONFIRMED' | 'CANCELLED';
   start_at: Date;
@@ -27,6 +27,14 @@ interface DueJob {
   service_name: string;
   business_name: string;
   timezone: string;
+  business_slug: string;
+  // Solo en avisos de lista de espera:
+  waitlist_status: 'WAITING' | 'NOTIFIED' | 'CANCELLED' | null;
+  w_name: string | null;
+  w_email: string | null;
+  w_phone: string | null;
+  w_date: string | null;
+  w_service_name: string | null;
 }
 
 type Outcome = 'none' | 'sent' | 'failed' | 'skipped';
@@ -68,12 +76,16 @@ async function processOne(now: Date, providers: ProviderRegistry, maxAttempts: n
     const { rows } = await tx.query<DueJob>(
       `SELECT j.id, j.channel, j.kind, j.attempts,
               b.status AS booking_status, b.start_at, b.customer_name, b.customer_email, b.customer_phone, b.manage_token,
-              r.name AS resource_name, s.name AS service_name, biz.name AS business_name, biz.timezone
+              r.name AS resource_name, s.name AS service_name, biz.name AS business_name, biz.timezone, biz.slug AS business_slug,
+              w.status AS waitlist_status, w.customer_name AS w_name, w.customer_email AS w_email, w.customer_phone AS w_phone,
+              w.date::text AS w_date, ws.name AS w_service_name
        FROM notification_jobs j
        JOIN bookings b ON b.id = j.booking_id
        JOIN resources r ON r.id = b.resource_id
        JOIN services s ON s.id = b.service_id
        JOIN businesses biz ON biz.id = b.business_id
+       LEFT JOIN waitlist_entries w ON w.id = j.waitlist_entry_id
+       LEFT JOIN services ws ON ws.id = w.service_id
        WHERE j.status IN ('PENDING', 'FAILED') AND j.attempts < $2 AND j.next_attempt_at <= $1
          AND ($3::uuid IS NULL OR b.business_id = $3)
        ORDER BY j.next_attempt_at
@@ -89,6 +101,26 @@ async function processOne(now: Date, providers: ProviderRegistry, maxAttempts: n
       return 'skipped';
     };
 
+    // Aviso de lista de espera: el turno de referencia está CANCELADO a propósito (es el que se liberó).
+    if (job.kind === 'WAITLIST_OPENING') {
+      if (job.waitlist_status !== 'NOTIFIED') return skip('waitlist_cancelled');
+      if (job.start_at <= now) return skip('opening_passed');
+      const to = job.channel === 'EMAIL' ? job.w_email : job.w_phone;
+      if (!to) return skip('no_contact');
+      return send(
+        buildWaitlistOpening({
+          channel: job.channel,
+          to,
+          customerName: job.w_name!,
+          businessName: job.business_name,
+          serviceName: job.w_service_name!,
+          startAt: job.start_at,
+          timezone: job.timezone,
+          bookUrl: `${env.PUBLIC_WEB_URL}/b/${job.business_slug}?date=${job.w_date}`,
+        }),
+      );
+    }
+
     if (job.booking_status === 'CANCELLED') return skip('booking_cancelled');
     if (job.booking_status === 'PENDING') return skip('booking_not_confirmed');
     if (job.start_at <= now) return skip('booking_started');
@@ -96,8 +128,8 @@ async function processOne(now: Date, providers: ProviderRegistry, maxAttempts: n
     const to = job.channel === 'EMAIL' ? job.customer_email : job.customer_phone;
     if (!to) return skip('no_contact');
 
-    const message = buildReminder({
-      kind: job.kind,
+    return send(buildReminder({
+      kind: job.kind as ReminderKind,
       channel: job.channel,
       to,
       customerName: job.customer_name,
@@ -107,28 +139,31 @@ async function processOne(now: Date, providers: ProviderRegistry, maxAttempts: n
       startAt: job.start_at,
       timezone: job.timezone,
       manageUrl: `${env.PUBLIC_WEB_URL}/manage/${job.manage_token}`,
-    });
+    }));
 
-    const attempts = job.attempts + 1;
-    try {
-      const { providerMessageId } = await providers[job.channel].send(message);
-      await tx.query(
-        `UPDATE notification_jobs
-         SET status = 'SENT', attempts = $2, sent_at = now(), provider_message_id = $3, last_error = NULL, updated_at = now()
-         WHERE id = $1`,
-        [job.id, attempts, providerMessageId],
-      );
-      return 'sent';
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      await tx.query(
-        `UPDATE notification_jobs
-         SET status = 'FAILED', attempts = $2, last_error = $3, next_attempt_at = $4, updated_at = now()
-         WHERE id = $1`,
-        [job.id, attempts, message.slice(0, 500), addMinutes(now, backoffMinutes(attempts))],
-      );
-      logger.warn('Falló el envío de un recordatorio', { jobId: job.id, attempts, maxAttempts, error: message });
-      return 'failed';
+    /** Envía y registra el resultado (SENT, o FAILED con backoff). */
+    async function send(message: OutgoingMessage): Promise<Outcome> {
+      const attempts = job.attempts + 1;
+      try {
+        const { providerMessageId } = await providers[job.channel].send(message);
+        await tx.query(
+          `UPDATE notification_jobs
+           SET status = 'SENT', attempts = $2, sent_at = now(), provider_message_id = $3, last_error = NULL, updated_at = now()
+           WHERE id = $1`,
+          [job.id, attempts, providerMessageId],
+        );
+        return 'sent';
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await tx.query(
+          `UPDATE notification_jobs
+           SET status = 'FAILED', attempts = $2, last_error = $3, next_attempt_at = $4, updated_at = now()
+           WHERE id = $1`,
+          [job.id, attempts, message.slice(0, 500), addMinutes(now, backoffMinutes(attempts))],
+        );
+        logger.warn('Falló el envío de una notificación', { jobId: job.id, attempts, maxAttempts, error: message });
+        return 'failed';
+      }
     }
   });
 }

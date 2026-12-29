@@ -60,3 +60,6 @@ export const idempotencyKeySchema = z.string().trim().min(8).max(128).regex(/^[\
 export const createSeriesSchema = createBookingSchema.extend({
   weeks: z.number().int().min(2, 'Un turno fijo tiene al menos 2 semanas').max(52, 'Hasta 52 semanas (un año)'),
 });
+
+/** Datos del cliente (nombre + email o teléfono), reutilizados por la lista de espera. */
+export { customer as customerSchema };

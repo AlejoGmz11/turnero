@@ -1,5 +1,7 @@
 export type Channel = 'EMAIL' | 'WHATSAPP';
 export type ReminderKind = 'REMINDER_24H' | 'REMINDER_2H';
+/** Todo lo que viaja por la cola: recordatorios y avisos de lista de espera. */
+export type NotificationKind = ReminderKind | 'WAITLIST_OPENING';
 
 /** Lo que un proveedor necesita para entregar un mensaje, ya con el texto armado. */
 export interface OutgoingMessage {

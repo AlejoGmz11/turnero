@@ -7,6 +7,7 @@ import type { Business } from '../business/business.repo.js';
 import { generateSlots, type WorkingWindow } from '../calendar/slots.js';
 import { scheduleReminders, skipPendingReminders } from '../notifications/notifications.service.js';
 import { lockResource } from '../resources/resources.service.js';
+import { notifyWaitlist } from '../waitlist/waitlist.service.js';
 
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED';
 export type Actor = 'OWNER' | 'CUSTOMER';
@@ -286,6 +287,8 @@ export async function cancelBooking(business: Business, bookingId: string, actor
     await tx.query("UPDATE bookings SET status = 'CANCELLED', cancelled_at = now(), updated_at = now() WHERE id = $1", [bookingId]);
     // Libera el horario (sale del constraint por status) y apaga los recordatorios pendientes.
     await skipPendingReminders(tx, bookingId, 'booking_cancelled');
+    // Se liberó un horario: se avisa a la lista de espera de ese día.
+    await notifyWaitlist(tx, business, { bookingId, resourceId: row.resource_id, startAt: row.start_at }, now);
     return toView(await fetchRow(tx, bookingId));
   });
 }
@@ -322,6 +325,8 @@ export async function rescheduleBooking(
 
       await tx.query('UPDATE bookings SET start_at = $2, end_at = $3, updated_at = now() WHERE id = $1', [bookingId, newStart, newEnd]);
       await scheduleReminders(tx, { id: row.id, startAt: newStart, email: row.customer_email, phone: row.customer_phone }, now);
+      // El horario viejo quedó libre.
+      await notifyWaitlist(tx, business, { bookingId, resourceId, startAt: row.start_at }, now);
       return toView(await fetchRow(tx, bookingId));
     });
   } catch (err) {

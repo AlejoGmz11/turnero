@@ -144,6 +144,21 @@ const ANY = 'any';
                       [loading]="availability.status() === 'loading'"
                       (pick)="selectedStart.set($event)"
                     />
+                    @if (availability.hasValue() && visibleSlots().length === 0) {
+                      <!-- Día lleno: lista de espera. Si alguien cancela, le avisamos a quien se anotó. -->
+                      <div class="waitlist" animate.enter="rise">
+                        @if (waitlisted() === date()) {
+                          <p class="notice ok" role="status">¡Listo! Si se libera un horario ese día te avisamos por {{ wl().email ? 'email' : 'WhatsApp' }}.</p>
+                        } @else {
+                          <p><strong>¿No hay lugar?</strong> Anotate en la lista de espera y te avisamos apenas alguien cancele.</p>
+                          <div class="wl-row">
+                            <input class="input" placeholder="Tu nombre" autocomplete="name" [value]="wl().name" (input)="setWl('name', $any($event.target).value)" aria-label="Nombre" />
+                            <input class="input" placeholder="Celular o email" [value]="wl().contact" (input)="setWl('contact', $any($event.target).value)" aria-label="Celular o email" />
+                            <button type="button" class="btn primary" [disabled]="wlBusy()" (click)="joinWaitlist()">Avisame</button>
+                          </div>
+                        }
+                      </div>
+                    }
                   }
                 </section>
               }
@@ -248,12 +263,17 @@ const ANY = 'any';
     .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; }
     .wrap { flex-wrap: wrap; gap: 10px; }
     .tbtn.ghost { border-color: transparent; text-decoration: underline; }
+    .waitlist { margin-top: 14px; padding: 14px 16px; border: 1.5px dashed var(--accent); border-radius: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .wl-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .wl-row .input { flex: 1 1 180px; min-width: 0; }
     @media (max-width: 560px) { .linkbox { flex-direction: column; } .stamp { font-size: 1.1rem; top: 14px; right: 14px; } }
     @media (prefers-reduced-motion: reduce) { .ticket, .tbtn { transition: none; } .printed, .stamp { animation: none; } }
   `,
 })
 export class BookingPage {
   readonly slug = input.required<string>();
+  /** `?date=YYYY-MM-DD` (lo usan los avisos de lista de espera para abrir la reserva en ese día). */
+  readonly dateParam = input<string | undefined>(undefined, { alias: 'date' });
 
   private readonly api = inject(Api);
   private readonly toast = inject(ToastService);
@@ -268,7 +288,11 @@ export class BookingPage {
   });
   protected readonly timezone = computed(() => (this.catalog.hasValue() ? this.catalog.value().business.timezone : 'America/Argentina/Cordoba'));
   protected readonly today = computed(() => todayIn(this.timezone()));
-  protected readonly date = linkedSignal<string | null>(() => (this.catalog.hasValue() ? this.today() : null));
+  protected readonly date = linkedSignal<string | null>(() => {
+    if (!this.catalog.hasValue()) return null;
+    const asked = this.dateParam();
+    return asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked >= this.today() ? asked : this.today();
+  });
   protected readonly resourceId = signal<string>(ANY);
   protected readonly selectedStart = signal<string | null>(null);
   protected readonly confirmed = signal<Booking | null>(null);
@@ -393,6 +417,36 @@ export class BookingPage {
       }
       this.toast.error(e.message);
       return { kind: e.code, message: e.message };
+    }
+  }
+
+  // ── Lista de espera ────────────────────────────────────────
+  protected readonly wl = signal({ name: '', contact: '', email: false });
+  protected readonly wlBusy = signal(false);
+  protected readonly waitlisted = signal<string | null>(null);
+
+  protected setWl(field: 'name' | 'contact', value: string): void {
+    this.wl.update((w) => ({ ...w, [field]: value }));
+  }
+
+  protected async joinWaitlist(): Promise<void> {
+    const { name, contact } = this.wl();
+    const date = this.date();
+    const serviceId = this.serviceId();
+    if (!date || !serviceId) return;
+    const isEmail = contact.includes('@');
+    const customer = { name: name.trim(), ...(isEmail ? { email: contact.trim() } : { phone: contact.replace(/[\s\-().]/g, '') }) };
+    this.wlBusy.set(true);
+    try {
+      await this.api.joinWaitlist(this.slug(), { serviceId, date, ...(this.resourceId() !== ANY ? { resourceId: this.resourceId() } : {}), customer });
+      this.wl.update((w) => ({ ...w, email: isEmail }));
+      this.waitlisted.set(date);
+    } catch (err) {
+      const e = toApiError(err);
+      const detail = Array.isArray(e.details) ? (e.details as { message: string }[])[0]?.message : undefined;
+      this.toast.error(detail ?? e.message);
+    } finally {
+      this.wlBusy.set(false);
     }
   }
 

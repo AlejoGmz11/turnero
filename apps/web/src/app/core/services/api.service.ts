@@ -34,6 +34,10 @@ export class Api {
     );
   }
 
+  joinWaitlist(slug: string, body: { serviceId: string; date: string; resourceId?: string; customer: CustomerInput }): Promise<{ id: string; date: string }> {
+    return firstValueFrom(this.http.post<{ id: string; date: string }>(`/api/public/${slug}/waitlist`, body));
+  }
+
   cancelByToken(token: string): Promise<{ booking: Booking }> {
     return firstValueFrom(this.http.post<{ booking: Booking }>(`/api/public/manage/${token}/cancel`, {}));
   }

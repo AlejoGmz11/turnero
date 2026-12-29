@@ -4,6 +4,7 @@ import { AppError, isRaceLoss, notFound } from '../../shared/errors.js';
 import type { Business } from '../business/business.repo.js';
 import { skipPendingReminders } from '../notifications/notifications.service.js';
 import { lockResource } from '../resources/resources.service.js';
+import { notifyWaitlist } from '../waitlist/waitlist.service.js';
 import { insertBookingTx, type BookingView } from './bookings.service.js';
 
 export interface CreateSeriesInput {
@@ -89,13 +90,16 @@ export async function cancelSeries(business: Business, seriesId: string, now: Da
   return withTransaction(async (tx) => {
     const { rows } = await tx.query<{ id: string }>('SELECT id FROM booking_series WHERE id = $1 AND business_id = $2 FOR UPDATE', [seriesId, business.id]);
     if (!rows[0]) throw notFound('SERIES_NOT_FOUND', 'El turno fijo no existe');
-    const { rows: future } = await tx.query<{ id: string }>(
+    const { rows: future } = await tx.query<{ id: string; resource_id: string; start_at: Date }>(
       `UPDATE bookings SET status = 'CANCELLED', cancelled_at = now(), updated_at = now()
        WHERE series_id = $1 AND business_id = $2 AND status <> 'CANCELLED' AND start_at > $3
-       RETURNING id`,
+       RETURNING id, resource_id, start_at`,
       [seriesId, business.id, now],
     );
-    for (const b of future) await skipPendingReminders(tx, b.id, 'series_cancelled');
+    for (const b of future) {
+      await skipPendingReminders(tx, b.id, 'series_cancelled');
+      await notifyWaitlist(tx, business, { bookingId: b.id, resourceId: b.resource_id, startAt: b.start_at }, now);
+    }
     await tx.query('UPDATE booking_series SET cancelled_at = now() WHERE id = $1', [seriesId]);
     return { cancelled: future.length };
   });

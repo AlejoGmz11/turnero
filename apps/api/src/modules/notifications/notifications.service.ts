@@ -2,7 +2,7 @@ import type { Db, Tx } from '../../shared/db.js';
 import { pool } from '../../shared/db.js';
 import { notFound, unprocessable } from '../../shared/errors.js';
 import { addMinutes } from '../../shared/time.js';
-import type { Channel, ReminderKind } from './provider.js';
+import type { Channel, NotificationKind, ReminderKind } from './provider.js';
 
 export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
 
@@ -38,7 +38,7 @@ export async function scheduleReminders(tx: Tx, booking: BookingForReminders, no
       if (scheduledFor <= now) {
         await tx.query(
           `UPDATE notification_jobs SET status = 'SKIPPED', skip_reason = 'window_passed', updated_at = now()
-           WHERE booking_id = $1 AND channel = $2 AND kind = $3 AND status IN ('PENDING', 'FAILED')`,
+           WHERE booking_id = $1 AND channel = $2 AND kind = $3 AND status IN ('PENDING', 'FAILED') AND waitlist_entry_id IS NULL`,
           [booking.id, channel, kind],
         );
         continue;
@@ -46,7 +46,7 @@ export async function scheduleReminders(tx: Tx, booking: BookingForReminders, no
       await tx.query(
         `INSERT INTO notification_jobs (booking_id, channel, kind, scheduled_for, next_attempt_at)
          VALUES ($1, $2, $3, $4, $4)
-         ON CONFLICT (booking_id, channel, kind) DO UPDATE SET
+         ON CONFLICT (booking_id, channel, kind) WHERE waitlist_entry_id IS NULL DO UPDATE SET
            scheduled_for = EXCLUDED.scheduled_for,
            next_attempt_at = EXCLUDED.next_attempt_at,
            status = 'PENDING', attempts = 0, last_error = NULL, skip_reason = NULL,
@@ -63,7 +63,7 @@ export async function scheduleReminders(tx: Tx, booking: BookingForReminders, no
 export async function skipPendingReminders(tx: Tx, bookingId: string, reason: string): Promise<void> {
   await tx.query(
     `UPDATE notification_jobs SET status = 'SKIPPED', skip_reason = $2, updated_at = now()
-     WHERE booking_id = $1 AND status IN ('PENDING', 'FAILED')`,
+     WHERE booking_id = $1 AND status IN ('PENDING', 'FAILED') AND waitlist_entry_id IS NULL`,
     [bookingId, reason],
   );
 }
@@ -73,7 +73,7 @@ export interface NotificationView {
   id: string;
   bookingId: string;
   channel: Channel;
-  kind: ReminderKind;
+  kind: NotificationKind;
   status: NotificationStatus;
   scheduledFor: string;
   nextAttemptAt: string;
@@ -89,7 +89,7 @@ interface NotificationRow {
   id: string;
   booking_id: string;
   channel: Channel;
-  kind: ReminderKind;
+  kind: NotificationKind;
   status: NotificationStatus;
   scheduled_for: Date;
   next_attempt_at: Date;
@@ -108,8 +108,9 @@ export async function listNotifications(
 ): Promise<NotificationView[]> {
   const { rows } = await db.query<NotificationRow>(
     `SELECT j.id, j.booking_id, j.channel, j.kind, j.status, j.scheduled_for, j.next_attempt_at, j.attempts,
-            j.last_error, j.skip_reason, j.sent_at, b.customer_name, b.start_at AS booking_start
+            j.last_error, j.skip_reason, j.sent_at, COALESCE(w.customer_name, b.customer_name) AS customer_name, b.start_at AS booking_start
      FROM notification_jobs j JOIN bookings b ON b.id = j.booking_id
+     LEFT JOIN waitlist_entries w ON w.id = j.waitlist_entry_id
      WHERE b.business_id = $1
        AND ($2::notification_status IS NULL OR j.status = $2)
        AND ($3::uuid IS NULL OR j.booking_id = $3)

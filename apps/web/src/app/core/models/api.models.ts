@@ -128,7 +128,7 @@ export interface NotificationItem {
   id: string;
   bookingId: string;
   channel: 'EMAIL' | 'WHATSAPP';
-  kind: 'REMINDER_24H' | 'REMINDER_2H';
+  kind: 'REMINDER_24H' | 'REMINDER_2H' | 'WAITLIST_OPENING';
   status: NotificationStatus;
   scheduledFor: string;
   nextAttemptAt: string;

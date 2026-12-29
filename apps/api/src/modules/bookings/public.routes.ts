@@ -7,6 +7,8 @@ import { findBusinessBySlug, listBusinesses } from '../business/business.repo.js
 import { getAvailability } from '../calendar/calendar.service.js';
 import { dateSchema } from '../calendar/calendar.routes.js';
 import { listResources, listServices } from '../resources/resources.service.js';
+import { joinWaitlist } from '../waitlist/waitlist.service.js';
+import { customerSchema } from './bookings.schemas.js';
 import { manageRouter, publicCreateBooking } from './bookings.routes.js';
 
 const availabilityQuery = z.object({
@@ -53,3 +55,16 @@ publicRouter.get('/:slug/availability', async (req, res) => {
 });
 
 publicRouter.post('/:slug/bookings', publicBookingRateLimit, bookingContactRateLimit, (req, res) => publicCreateBooking(req, res, req.params.slug as string));
+
+const waitlistSchema = z.object({
+  serviceId: z.string().uuid(),
+  resourceId: z.string().uuid().optional(),
+  date: dateSchema,
+  customer: customerSchema,
+});
+
+/** Lista de espera: "avisame si se libera un horario ese día". Mismos topes que la reserva pública. */
+publicRouter.post('/:slug/waitlist', publicBookingRateLimit, bookingContactRateLimit, async (req, res) => {
+  const business = await findBusinessBySlug(pool, req.params.slug as string);
+  res.status(201).json(await joinWaitlist(pool, business, parse(waitlistSchema, req.body)));
+});
