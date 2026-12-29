@@ -9,6 +9,7 @@ import { bookingsAdminRouter } from './modules/bookings/bookings.routes.js';
 import { publicRouter } from './modules/bookings/public.routes.js';
 import { calendarAdminRouter } from './modules/calendar/calendar.routes.js';
 import { metricsAdminRouter } from './modules/metrics/metrics.routes.js';
+import { accountsAdminRouter, registerRouter } from './modules/accounts/accounts.routes.js';
 import { notificationsAdminRouter } from './modules/notifications/notifications.routes.js';
 import { resourcesAdminRouter } from './modules/resources/resources.routes.js';
 
@@ -28,6 +29,7 @@ export function createApp(): Express {
   // Sin versionado en la URL: la API es de consumo propio (SPA del mismo repo).
   const api = Router();
   api.use('/auth', authRouter);
+  api.use('/auth', registerRouter);
   api.use('/public', publicRouter);
 
   const admin = Router();
@@ -36,6 +38,7 @@ export function createApp(): Express {
   admin.use(resourcesAdminRouter);
   admin.use(calendarAdminRouter);
   admin.use(metricsAdminRouter);
+  admin.use(accountsAdminRouter);
   admin.use(notificationsAdminRouter);
   api.use('/admin', admin);
 

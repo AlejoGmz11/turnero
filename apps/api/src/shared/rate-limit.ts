@@ -87,3 +87,11 @@ export const bookingContactRateLimit = rateLimit({
     return [lower(c?.email) && `email:${lower(c?.email)}`, phone ? `phone:${phone}` : undefined];
   },
 });
+
+/** Alta de cuentas: 5 por hora por IP (evita la creación masiva de negocios basura). */
+export const registerRateLimit = rateLimit({
+  name: 'register',
+  windowMs: 60 * MINUTE,
+  max: 5,
+  keys: (req) => [`ip:${req.ip}`],
+});

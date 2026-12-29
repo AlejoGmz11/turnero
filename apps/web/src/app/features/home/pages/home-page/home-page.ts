@@ -20,6 +20,7 @@ const KIND_LABELS: Record<string, { label: string; blurb: string }> = {
         <span class="logo"><i class="ball-logo"></i>Turnero</span>
         <span class="grow"></span>
         <a href="#negocios" class="link">Reservar</a>
+        <a routerLink="/registro" class="link">Sumá tu negocio</a>
         <a routerLink="/admin/login" class="link">Panel del dueño</a>
         <a href="#negocios" class="btn primary">Sacar turno</a>
         <app-theme-toggle />

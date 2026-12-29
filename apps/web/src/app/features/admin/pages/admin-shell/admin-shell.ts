@@ -17,6 +17,7 @@ import { ThemeToggle } from '../../../../shared/components/theme-toggle';
           <a routerLink="metrics" routerLinkActive="active">Métricas</a>
           <a routerLink="resources" routerLinkActive="active">Recursos</a>
           <a routerLink="notifications" routerLinkActive="active">Notificaciones</a>
+          <a routerLink="settings" routerLinkActive="active">Ajustes</a>
         </nav>
         <span class="grow"></span>
         @if (auth.user(); as u) {
@@ -37,6 +38,8 @@ import { ThemeToggle } from '../../../../shared/components/theme-toggle';
     nav a { text-decoration: none; color: var(--muted); font-weight: 600; padding: 7px 11px; border-radius: 10px; }
     nav a:hover { background: var(--surface); color: var(--ink); }
     nav a.active { color: var(--accent-ink); background: var(--accent); box-shadow: 0 3px 0 var(--accent-edge); }
+    /* Pantallas medianas: el link a la página pública queda solo como ícono para que la barra entre en una línea. */
+    @media (max-width: 1320px) { .pub .long { display: none; } .pub { font-size: 1.2rem; text-decoration: none; } .brand { font-size: 1.35rem; } }
     /* Celular: marca y salir arriba; las secciones en una tira que se desliza de costado. */
     @media (max-width: 760px) {
       .inner { gap: 10px; }

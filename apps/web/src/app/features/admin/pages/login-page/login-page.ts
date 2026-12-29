@@ -31,6 +31,7 @@ import { toApiError } from '../../../../core/util/api-error';
         <button type="submit" class="btn primary block" [disabled]="loginForm().submitting()">
           {{ loginForm().submitting() ? 'Ingresando…' : 'Ingresar' }}
         </button>
+        <p class="small">¿Todavía no tenés cuenta? <a routerLink="/registro">Sumá tu negocio gratis</a>.</p>
         <p class="small muted">Demo: <code>owner&#64;barberia.demo</code> o <code>owner&#64;futbol5.demo</code> (contraseña <code>demo1234</code>).</p>
       </form>
     </main>

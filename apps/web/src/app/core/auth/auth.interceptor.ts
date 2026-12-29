@@ -3,7 +3,7 @@ import { inject } from '@angular/core';
 import { catchError, throwError } from 'rxjs';
 import { AuthStore } from './auth.store';
 
-const needsAuth = (url: string) => url.startsWith('/api/admin') || url === '/api/auth/me';
+const needsAuth = (url: string) => url.startsWith('/api/admin') || url === '/api/auth/me' || url === '/api/auth/password';
 
 /**
  * Adjunta el JWT solo a las rutas del panel (el login y la API pública nunca lo reciben) y, ante un 401,

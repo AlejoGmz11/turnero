@@ -49,11 +49,15 @@ export async function login(db: Db, email: string, password: string): Promise<{ 
   const ok = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
   if (!user || !ok) throw unauthorized('Email o contraseña incorrectos');
 
-  const token = jwt.sign({ bid: user.business_id }, env.JWT_SECRET, {
-    subject: user.id,
+  return { token: issueToken(user.id, user.business_id), user: toSessionUser(user) };
+}
+
+/** JWT del panel: `sub` = usuario, `bid` = negocio. Lo usan el login y el alta de cuenta. */
+export function issueToken(userId: string, businessId: string): string {
+  return jwt.sign({ bid: businessId }, env.JWT_SECRET, {
+    subject: userId,
     expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'],
   });
-  return { token, user: toSessionUser(user) };
 }
 
 export function verifyToken(token: string): AuthContext {

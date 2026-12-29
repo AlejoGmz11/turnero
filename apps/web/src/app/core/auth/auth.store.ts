@@ -6,6 +6,15 @@ import type { SessionUser } from '../models/api.models';
 
 const TOKEN_KEY = 'turnero.token';
 
+export interface RegisterInput {
+  businessName: string;
+  slug?: string;
+  kind: 'futbol5' | 'barberia' | 'peluqueria' | 'otro';
+  ownerName: string;
+  email: string;
+  password: string;
+}
+
 /** Sesión del panel: el JWT vive en localStorage y el usuario se valida contra /auth/me al arrancar. */
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
@@ -20,7 +29,21 @@ export class AuthStore {
   readonly isAuthenticated = computed(() => this._token() !== null);
 
   async login(email: string, password: string): Promise<void> {
-    const res = await firstValueFrom(this.http.post<{ token: string; user: SessionUser }>('/api/auth/login', { email, password }));
+    this.start(await firstValueFrom(this.http.post<{ token: string; user: SessionUser }>('/api/auth/login', { email, password })));
+  }
+
+  /** Alta de negocio + dueño: la API devuelve la sesión ya iniciada. */
+  async register(body: RegisterInput): Promise<void> {
+    this.start(await firstValueFrom(this.http.post<{ token: string; user: SessionUser }>('/api/auth/register', body)));
+  }
+
+  /** Vuelve a leer el usuario (p. ej. después de renombrar el negocio en Ajustes). */
+  async refresh(): Promise<void> {
+    const res = await firstValueFrom(this.http.get<{ user: SessionUser }>('/api/auth/me'));
+    this._user.set(res.user);
+  }
+
+  private start(res: { token: string; user: SessionUser }): void {
     localStorage.setItem(TOKEN_KEY, res.token);
     this._token.set(res.token);
     this._user.set(res.user);
