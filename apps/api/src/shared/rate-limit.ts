@@ -1,14 +1,11 @@
 import type { Request, RequestHandler } from 'express';
 import { env } from '../config/env.js';
+import { pool } from './db.js';
 import { AppError } from './errors.js';
-
-interface Window {
-  count: number;
-  resetAt: number;
-}
+import { logger } from './logger.js';
 
 export interface RateLimitOptions {
-  /** Nombre corto para el mensaje de error y para separar contadores entre limitadores. */
+  /** Nombre corto para separar contadores entre limitadores. */
   name: string;
   windowMs: number;
   max: number;
@@ -16,39 +13,98 @@ export interface RateLimitOptions {
   keys: (req: Request) => (string | undefined)[];
 }
 
-/**
- * Limitador de ventana fija en memoria. Alcanza para una sola instancia de la API; con varias
- * réplicas habría que mover los contadores a Postgres o Redis para que el tope sea global.
- * Responde 429 con `Retry-After`. Se apaga con RATE_LIMIT_ENABLED=false (lo usan los tests de carga).
- */
-export function rateLimit(opts: RateLimitOptions): RequestHandler {
-  const windows = new Map<string, Window>();
+/** Suma 1 a cada clave y devuelve, por clave, cuántas lleva en su ventana y cuándo vence. */
+export interface RateLimitStore {
+  hit(keys: string[], windowMs: number): Promise<{ count: number; resetAt: number }[]>;
+}
 
-  // Limpieza periódica para que el Map no crezca sin techo con IPs que no vuelven.
-  setInterval(() => {
+/** En memoria: rápido y sin dependencias, pero cada réplica cuenta por su lado. */
+export class MemoryStore implements RateLimitStore {
+  private readonly windows = new Map<string, { count: number; resetAt: number }>();
+  private lastSweep = Date.now();
+
+  async hit(keys: string[], windowMs: number): Promise<{ count: number; resetAt: number }[]> {
     const now = Date.now();
-    for (const [key, w] of windows) if (w.resetAt <= now) windows.delete(key);
-  }, opts.windowMs).unref();
-
-  return (req, res, next) => {
-    if (!env.RATE_LIMIT_ENABLED) return next();
-    const now = Date.now();
-    let retryAfterMs = 0;
-
-    for (const raw of opts.keys(req)) {
-      if (!raw) continue;
-      const key = `${opts.name}:${raw}`;
-      let w = windows.get(key);
+    // Limpieza ocasional para que el Map no crezca sin techo con IPs que no vuelven.
+    if (now - this.lastSweep > 60_000) {
+      for (const [k, w] of this.windows) if (w.resetAt <= now) this.windows.delete(k);
+      this.lastSweep = now;
+    }
+    return keys.map((key) => {
+      let w = this.windows.get(key);
       if (!w || w.resetAt <= now) {
-        w = { count: 0, resetAt: now + opts.windowMs };
-        windows.set(key, w);
+        w = { count: 0, resetAt: now + windowMs };
+        this.windows.set(key, w);
       }
       w.count += 1;
-      if (w.count > opts.max) retryAfterMs = Math.max(retryAfterMs, w.resetAt - now);
-    }
+      return { ...w };
+    });
+  }
+}
 
-    if (retryAfterMs > 0) {
-      res.setHeader('Retry-After', String(Math.ceil(retryAfterMs / 1000)));
+/**
+ * En Postgres: el tope es GLOBAL aunque haya varias réplicas detrás de un balanceador.
+ * Un solo INSERT … ON CONFLICT por request, atómico: dos requests simultáneas sobre la misma
+ * clave se ordenan por el lock de fila del upsert, así el contador nunca pierde incrementos.
+ * Si la ventana venció, el mismo upsert la reinicia.
+ */
+export class PostgresStore implements RateLimitStore {
+  private lastSweep = 0;
+
+  async hit(keys: string[], windowMs: number): Promise<{ count: number; resetAt: number }[]> {
+    const { rows } = await pool.query<{ key: string; count: number; reset_at: Date }>(
+      `INSERT INTO rate_limit_counters AS c (key, count, reset_at)
+       SELECT k, 1, now() + make_interval(secs => $2::double precision / 1000) FROM unnest($1::text[]) AS k
+       ON CONFLICT (key) DO UPDATE SET
+         count    = CASE WHEN c.reset_at <= now() THEN 1 ELSE c.count + 1 END,
+         reset_at = CASE WHEN c.reset_at <= now() THEN EXCLUDED.reset_at ELSE c.reset_at END
+       RETURNING key, count, reset_at`,
+      [keys, windowMs],
+    );
+    this.sweep();
+    const byKey = new Map(rows.map((r) => [r.key, { count: r.count, resetAt: r.reset_at.getTime() }]));
+    return keys.map((k) => byKey.get(k)!);
+  }
+
+  /** Cada tanto se borran las ventanas vencidas (sin esperar el resultado). */
+  private sweep(): void {
+    const now = Date.now();
+    if (now - this.lastSweep < 10 * 60_000) return;
+    this.lastSweep = now;
+    pool.query("DELETE FROM rate_limit_counters WHERE reset_at < now() - interval '1 hour'").catch((err) => logger.warn('No se pudieron limpiar los contadores de rate limit', { err }));
+  }
+}
+
+let store: RateLimitStore | undefined;
+const getStore = (): RateLimitStore => (store ??= env.RATE_LIMIT_STORE === 'memory' ? new MemoryStore() : new PostgresStore());
+/** Solo para tests. */
+export const setRateLimitStoreForTesting = (s: RateLimitStore | undefined): void => {
+  store = s;
+};
+
+/**
+ * Limitador de ventana fija. Responde 429 con `Retry-After`. Se apaga con RATE_LIMIT_ENABLED=false
+ * (lo usan los tests de carga). Si el contador no está disponible (la base se cayó), deja pasar y lo
+ * registra: un limitador caído no debería tirar abajo el login.
+ */
+export function rateLimit(opts: RateLimitOptions): RequestHandler {
+  return async (req, res, next) => {
+    if (!env.RATE_LIMIT_ENABLED) return next();
+    const keys = [...new Set(opts.keys(req).filter((k): k is string => !!k))].map((k) => `${opts.name}:${k}`);
+    if (keys.length === 0) return next();
+
+    let results: { count: number; resetAt: number }[];
+    try {
+      results = await getStore().hit(keys, opts.windowMs);
+    } catch (err) {
+      logger.warn('Rate limit no disponible, se deja pasar la request', { limiter: opts.name, err });
+      return next();
+    }
+    const now = Date.now();
+    const over = results.filter((r) => r.count > opts.max);
+    if (over.length) {
+      const retryAfterMs = Math.max(...over.map((r) => r.resetAt - now));
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
       throw new AppError(429, 'TOO_MANY_REQUESTS', 'Demasiados intentos. Esperá unos minutos y volvé a probar.');
     }
     next();

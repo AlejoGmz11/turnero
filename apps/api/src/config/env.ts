@@ -22,6 +22,8 @@ const schema = z.object({
   // Saltos de proxy confiables (nginx delante = 1). Sin esto, detrás de un proxy todas las IP se ven iguales.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   RATE_LIMIT_ENABLED: bool('true'),
+  // postgres = contadores compartidos entre réplicas; memory = por proceso (más simple, para una sola instancia)
+  RATE_LIMIT_STORE: z.enum(['postgres', 'memory']).default('postgres'),
 
   DATABASE_URL: z.string().default('postgres://turnero:turnero@localhost:5433/turnero'),
   DB_POOL_MAX: z.coerce.number().int().min(2).default(20),

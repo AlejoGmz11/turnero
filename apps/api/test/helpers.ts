@@ -64,6 +64,7 @@ export const makeCall =
 // ── Datos ──────────────────────────────────────────────────────
 export async function resetDb(): Promise<void> {
   await pool.query('TRUNCATE businesses CASCADE');
+  await pool.query('TRUNCATE rate_limit_counters');
 }
 
 export interface Fixture {
