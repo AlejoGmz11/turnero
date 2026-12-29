@@ -8,7 +8,8 @@ Reservas online para **canchas de fútbol 5, barberías y peluquerías**,<br>
 con una garantía que la mayoría de los turneros no tiene: **dos personas nunca se quedan con el mismo horario**.
 
 [![CI](https://github.com/AlejoGmz11/turnero/actions/workflows/ci.yml/badge.svg)](https://github.com/AlejoGmz11/turnero/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-100_en_verde-2ea043)
+![Tests](https://img.shields.io/badge/tests-141_en_verde-2ea043)
+![E2E](https://img.shields.io/badge/e2e-Playwright-2EAD33?logo=playwright&logoColor=white)
 ![Node](https://img.shields.io/badge/Node-24-5FA04E?logo=nodedotjs&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Angular](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)
@@ -29,7 +30,8 @@ Turnero is an appointment-booking app for small businesses (five-a-side football
 - **Safe retries.** `Idempotency-Key` support, so a double click or a network drop never creates two bookings.
 - **Reminders 24 h and 2 h before**, via email and WhatsApp, from a persistent Postgres-backed queue with retries and backoff.
 - **Stack:** Node 24, Express 5, PostgreSQL 16 (plain SQL, no ORM), Zod validation, Angular 22 SPA.
-- **Delivery:** multi-stage Docker builds, Nginx serving the SPA with a CSP, API container health check, and a GitHub Actions pipeline (typecheck, API tests against a real PostgreSQL service, front-end tests, build).
+- **Business features:** online deposits with Mercado Pago (the slot is held until payment, signed and idempotent webhook), weekly recurring bookings, a waitlist that notifies when a slot frees up, self-service sign-up for new businesses, an owner dashboard with occupancy metrics and a heatmap, light/dark theme and a mobile agenda view.
+- **Delivery:** multi-stage Docker builds, a single-image deploy with a Render blueprint, a CSP, and a GitHub Actions pipeline (typecheck, 125 API tests against a real PostgreSQL service, front-end tests, Playwright end-to-end tests, build).
 - **Run it:** `docker compose --profile app up --build` (set `JWT_SECRET` in `.env` first). Details in [Cómo correrlo](#cómo-correrlo).
 
 ## En 30 segundos
@@ -39,9 +41,17 @@ Turnero is an appointment-booking app for small businesses (five-a-side football
 - 🔁 **Reintentos seguros.** Con `Idempotency-Key`, un doble clic o un corte de red nunca crea dos turnos.
 - 🔔 **Recordatorios 24 h y 2 h antes** por email y WhatsApp, con cola persistente en Postgres, reintentos con backoff y trazabilidad desde el panel.
 - 🔗 **El cliente no necesita cuenta.** Reserva en segundos y cancela o reprograma desde un link secreto.
-- 🛡️ **Listo para exponerse.** Rate limiting, validación estricta con Zod, CSP, multi-tenant aislado por negocio y secretos verificados al arrancar.
+- 💳 **Seña online con Mercado Pago.** El horario queda retenido hasta que llega el pago (webhook firmado e idempotente); si no se paga a tiempo, se libera solo.
+- ↻ **Turnos fijos** ("todos los martes a las 21") y **lista de espera**: si alguien cancela, se avisa a quienes esperaban ese día.
+- 📊 **Panel con métricas**: ocupación, ingresos, cancelaciones y un mapa de calor de cuándo se reserva. Modo claro/oscuro y vista de agenda para el celular.
+- 🛡️ **Listo para exponerse.** Rate limiting compartido entre réplicas, validación estricta con Zod, CSP, multi-tenant aislado por negocio y secretos verificados al arrancar.
 
 ## Así se ve
+
+<p align="center">
+  <img src="docs/screenshots/carrera.gif" alt="Dos personas eligen el mismo horario a la vez: A confirma y le sale el ticket; B confirma un instante después, recibe el aviso de que se ocupó y el horario desaparece de su grilla" width="960"><br>
+  <b>La carrera, en vivo.</b> Dos navegadores, el mismo horario. Gana quien confirma primero; el otro recibe un <code>409</code>, un aviso y la grilla ya actualizada. Lo garantiza la base de datos, no la suerte.
+</p>
 
 <table>
   <tr>
@@ -53,14 +63,25 @@ Turnero is an appointment-booking app for small businesses (five-a-side football
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/screenshots/reserva-409.png" alt="Aviso «Ese horario se acaba de ocupar. Te mostramos los que siguen libres.» con la grilla ya actualizada" width="900"><br>
-  <b>La carrera, en vivo.</b> Otra persona reservó las 17:30 un instante antes: la base rechaza el segundo turno, la API devuelve <code>409</code> y la grilla ya no lo ofrece.
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/exito.png" alt="Ticket de turno confirmado con sello «¡Listo!», link de gestión para copiar y botones para descargar .ics o agregar a Google Calendar"></td>
+    <td width="50%"><img src="docs/screenshots/modo-claro-sena.png" alt="Reserva en modo claro de un complejo de fútbol con seña online de $5.000 en el ticket"></td>
+  </tr>
+  <tr>
+    <td><b>Turno confirmado.</b> El ticket "sale impreso", con el link de autogestión y botones para sumarlo al calendario (.ics o Google).</td>
+    <td><b>Modo claro y seña online.</b> El complejo cobra $5.000 de seña por Mercado Pago; el horario queda retenido mientras se paga.</td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="docs/screenshots/panel-calendario.png" alt="Calendario del panel: tres canchas en columnas, turnos confirmados en amarillo y pendientes con borde" width="900"><br>
   <b>Panel del dueño.</b> Calendario por cancha o profesional, turnos confirmados y pendientes de seña, franjas cerradas y bloqueos.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/metricas.png" alt="Métricas: ocupación, turnos, ingresos, cancelación y reserva online; barras de turnos por día, ocupación por cancha y mapa de calor semana por hora" width="900"><br>
+  <b>Métricas.</b> Ocupación real (sin contar bloqueos), ingresos confirmados y por confirmar, turnos por día y un mapa de calor para ver cuándo se llena.
 </p>
 
 <table>
@@ -82,34 +103,41 @@ El problema técnico de fondo es doble: que **dos personas nunca puedan reservar
 (ni siquiera bajo carrera) y que **los recordatorios salgan a tiempo, una sola vez y de forma trazable**.
 
 - **Cliente** (sin cuenta): elige servicio → día → profesional/cancha → horario, reserva en segundos y gestiona su turno desde un link.
-- **Dueño** (con login): calendario por recurso, confirmar/cancelar/reprogramar, horarios de atención, bloqueos, servicios y estado de los recordatorios.
+- **Dueño** (con login): calendario por recurso, confirmar/cancelar/reprogramar, turnos fijos semanales, horarios de atención, bloqueos, servicios con seña, métricas, equipo y estado de los recordatorios.
+- **Negocio nuevo**: se registra solo en `/registro` y arranca con un servicio, un recurso y horarios típicos de su rubro.
 
 | | |
 |---|---|
 | Backend | Node 24 · TypeScript · Express 5 · PostgreSQL 16 (`pg` + SQL a mano) · Zod |
 | Frontend | Angular 22 · TypeScript · standalone + signals · zoneless · Signal Forms |
-| Tests | 93 en el API (unitarios, integración y concurrencia contra Postgres real) + 7 en el front |
-| Infra | Docker Compose (Postgres, Mailpit, API, web con nginx) |
+| Tests | 125 en el API (unitarios, integración y concurrencia contra Postgres real) + 10 en el front + 6 end-to-end con Playwright |
+| Infra | Docker Compose (Postgres, Mailpit, API, web con nginx) · imagen única + blueprint de Render · GitHub Actions |
+| Pagos | Mercado Pago Checkout Pro (con checkout simulado para desarrollo y demo) |
 
 ```
 turnero/
 ├── docker-compose.yml          db + mailpit; perfil "app" suma api + web
 ├── .env.example                todas las variables, documentadas
-└── apps/
-    ├── api/
-    │   ├── migrations/001_init.sql      esquema completo + el constraint anti doble reserva
-    │   ├── src/
-    │   │   ├── config/ shared/          env validado, errores, tiempo, db, http
-    │   │   ├── db/                      runner de migraciones y seed
-    │   │   └── modules/
-    │   │       ├── auth/                login JWT, middleware
-    │   │       ├── business/            tenant (negocio)
-    │   │       ├── resources/           recursos, servicios, franjas, bloqueos
-    │   │       ├── calendar/            slots (función pura) + disponibilidad + vista de calendario
-    │   │       ├── bookings/            crear / confirmar / cancelar / reprogramar, API pública y del panel
-    │   │       └── notifications/       agendado, worker, proveedores (mock / SMTP / WhatsApp Cloud)
-    │   └── test/                        unit/ · integration/ · concurrency/
-    └── web/                             Angular: features/{home,booking,admin}, core/, shared/
+├── apps/
+│   ├── api/
+│   │   ├── migrations/                  001 esquema + constraint anti doble reserva · 002 turnos fijos · 003 lista de espera · 004 rate limit · 005 señas
+│   │   ├── src/
+│   │   │   ├── config/ shared/          env validado, errores, tiempo, db, http
+│   │   │   ├── db/                      runner de migraciones y seed
+│   │   │   └── modules/
+│   │   │       ├── auth/                login JWT, middleware
+│   │   │       ├── business/            tenant (negocio)
+│   │   │       ├── resources/           recursos, servicios, franjas, bloqueos
+│   │   │       ├── calendar/            slots (función pura) + disponibilidad + vista de calendario
+│   │   │       ├── bookings/            crear / confirmar / cancelar / reprogramar, turnos fijos, API pública y del panel
+│   │   │       ├── waitlist/            lista de espera y avisos al liberarse un horario
+│   │   │       ├── payments/            seña: Mercado Pago, checkout simulado, webhook y vencimiento
+│   │   │       ├── metrics/             ocupación, ingresos y mapa de calor (cálculo puro + consulta)
+│   │   │       ├── accounts/            registro de negocios, ajustes y equipo
+│   │   │       └── notifications/       agendado, worker, proveedores (mock / SMTP / WhatsApp Cloud)
+│   │   └── test/                        unit/ · integration/ · concurrency/
+│   └── web/                             Angular: features/{home,booking,admin}, core/, shared/
+└── e2e/                                 Playwright: reserva, carrera, panel, registro y celular
 ```
 
 ## Cómo correrlo
@@ -133,9 +161,23 @@ Todo en contenedores: `docker compose --profile app up --build` → web en `http
 
 ```powershell
 npm test            # API: necesita la base arriba (npm run db:up); crea turnero_test sola
+npm run test:e2e    # Playwright: levanta API (base turnero_e2e propia) + Angular en puertos aparte
 npm run typecheck   # API + Angular (con chequeo de plantillas)
 npm run build
 ```
+
+### Demo pública en Render
+
+El repo trae un [`render.yaml`](render.yaml): en [render.com](https://render.com) → **New → Blueprint** → elegir este repo. Crea un servicio web
+(la imagen única del [`Dockerfile`](Dockerfile): la API sirve también la SPA) y un Postgres. El `JWT_SECRET` se genera solo, la URL pública se toma de
+`RENDER_EXTERNAL_URL` y `DEMO_MODE=true` crea los negocios de ejemplo y repone turnos a futuro cada 6 h. En el plan gratis el servicio se duerme
+tras 15 minutos sin visitas (la primera carga tarda unos segundos) y la base gratuita vence a los 30 días.
+
+### Seña con Mercado Pago real
+
+Por defecto la seña usa un **checkout simulado** (`PAYMENT_PROVIDER=mock`) para probar todo sin credenciales. Para cobrar de verdad:
+`PAYMENT_PROVIDER=mercadopago`, `MP_ACCESS_TOKEN` (credencial de prueba o producción de tu app en developers.mercadopago.com),
+`MP_WEBHOOK_SECRET` (la clave secreta de la sección Webhooks) y `PUBLIC_API_URL` apuntando a esta API.
 
 ## Arquitectura
 
@@ -291,15 +333,32 @@ pedido pertenece a la grilla, así que ambas cosas nunca se contradicen.
   WhatsApp Cloud API de Meta (con plantilla aprobada si `WHATSAPP_TEMPLATE_NAME` está definido). Sumar un canal = una clase + una línea en `registry.ts`.
 - El texto usa la **hora local del negocio** y el link de autogestión del turno.
 
+## Seña, turnos fijos y lista de espera
+
+- **Seña online** (`payments/`): si el servicio tiene `deposit_cents > 0`, la reserva del cliente nace `PENDING` con `payment_status = PENDING` y
+  **retiene el horario** `PAYMENT_HOLD_MINUTES` (el constraint anti doble reserva ya la cuenta). El checkout se crea **fuera** de la transacción (es una llamada de red).
+  El webhook valida la firma `x-signature` (HMAC-SHA256), **vuelve a consultar el pago** a Mercado Pago (nunca confía en el cuerpo) y confirma con un `UPDATE … WHERE payment_status = 'PENDING'`
+  más `payment_id UNIQUE`: un webhook repetido no confirma dos veces. El worker libera las señas vencidas (y avisa a la lista de espera). Si el pago llega tarde,
+  se recupera el turno si el horario sigue libre; si no, queda registrado para devolverlo.
+- **Turnos fijos** (`bookings/series.service.ts`): N semanas a la misma hora local, en **una** transacción con el lock del recurso y un `SAVEPOINT` por semana:
+  las ocupadas o bloqueadas se saltean y se informan sin perder las demás. Cada semana es un turno normal (constraint, recordatorios y autogestión de siempre).
+- **Lista de espera** (`waitlist/`): en un día lleno el cliente se anota; cuando un turno se cancela, se reprograma o vence una seña, en la **misma transacción**
+  se encolan avisos (`WAITLIST_OPENING`) por la cola de notificaciones. Gana quien reserve primero: no hace falta "reservarle" el lugar a nadie.
+- **Rate limit compartido** (`shared/rate-limit.ts`): un `INSERT … ON CONFLICT` atómico por request en una tabla `UNLOGGED`, así el tope vale aunque haya varias réplicas
+  (hay un test con 50 incrementos simultáneos que no pierde ninguno). Con `RATE_LIMIT_STORE=memory` vuelve a contar por proceso.
+
 ## API (resumen)
 
 Público (sin login): `GET /api/public/businesses` · `GET /api/public/:slug` · `GET /api/public/:slug/availability?serviceId&date[&resourceId]` ·
 `POST /api/public/:slug/bookings` (header `Idempotency-Key`) · `GET|POST /api/public/manage/:token[/cancel|/reschedule]`
 
-Auth: `POST /api/auth/login` · `GET /api/auth/me`
+`POST /api/public/:slug/waitlist` · `POST /api/public/manage/:token/pay` · `POST /api/payments/webhook` (Mercado Pago)
+
+Auth: `POST /api/auth/login` · `POST /api/auth/register` · `POST /api/auth/password` · `GET /api/auth/me`
 
 Panel (JWT, `/api/admin/…`): `bookings` (listar con filtros, crear manual, `:id/confirm|cancel|reschedule`) · `calendar?date&days` ·
-`resources` + `resources/:id/availability` (franjas) · `services` · `blocks` · `notifications` (listar, `:id/retry`, `run`).
+`bookings/series` (turno fijo) y `series/:id/cancel` · `resources` + `resources/:id/availability` (franjas) · `services` · `blocks` · `metrics?from&days` ·
+`business` (ajustes) · `users` (equipo) · `notifications` (listar, `:id/retry`, `run`).
 
 ## Frontend (Angular 22)
 
@@ -312,13 +371,17 @@ Panel (JWT, `/api/admin/…`): `bookings` (listar con filtros, crear manual, `:i
 - **Tema "Cancha Neón"** (`src/styles.css`): paleta de Coolors `#000814 #001d3d #003566 #ffc300 #ffd60a` como variables CSS, tipografías Barlow Condensed + Barlow autoalojadas (`@fontsource`, sin CDN),
   botones y fichas de horario extruidos que se hunden al apretar, y un 3D hecho solo con CSS: la cancha isométrica de la portada (`shared/components/pitch-3d.ts`) y el ticket de reserva inclinado. Respeta `prefers-reduced-motion`.
 - Las horas se formatean en la **zona del negocio** con `Intl` (no la del navegador); hay tests de conversión, incluido cambio de horario.
-- El calendario del panel es una vista de día con una columna por recurso, franjas de atención, turnos y bloqueos posicionados por hora local.
+- El calendario del panel es una vista de día con una columna por recurso, franjas de atención, turnos y bloqueos posicionados por hora local; en el celular arranca en **vista de agenda** (lista cronológica).
+- **Modo claro/oscuro**: todo color pasa por variables CSS; el tema sigue al sistema y recuerda la elección (`core/services/theme.service.ts`).
+- **Animaciones con `animate.enter` / `animate.leave`** de Angular: los horarios entran en cascada y, si otro los reserva, se "caen" de la grilla; el ticket de éxito sale impreso con un sello.
+- **Métricas** con gráficos propios en SVG/CSS (sin librerías): una sola medida y un solo tono por gráfico, tooltips y una vista de tabla equivalente.
 
 ## Tests
 
 ```powershell
-npm test                      # API (93): necesita la base arriba
-npm test -w @turnero/web      # Angular (7)
+npm test                      # API (125): necesita la base arriba
+npm test -w @turnero/web      # Angular (10)
+npm run test:e2e              # Playwright (6): reserva, carrera, panel, registro y celular
 ```
 
 | Suite | Qué cubre |
@@ -329,6 +392,9 @@ npm test -w @turnero/web      # Angular (7)
 | `integration/availability` | Slots por día, efecto de turnos/bloqueos/cancelaciones, recursos inactivos, duraciones |
 | `integration/notifications` | Agendado, reprogramación, SKIPPED, envío, fallos con backoff, reintento manual, dos workers a la vez |
 | `concurrency/double-booking` | Todo lo listado arriba |
+| `integration/series` · `waitlist` · `payments` | Turnos fijos con semanas ocupadas, avisos de lista de espera, seña: retención, pago idempotente, vencimiento, pago tardío y firma del webhook |
+| `integration/accounts` · `metrics` · `rate-limit` | Registro y equipo, métricas con datos reales, topes y contadores atómicos compartidos |
+| `e2e/` (Playwright) | Flujos completos en un navegador real, también en el CI |
 
 ## Trade-offs y límites conocidos
 
@@ -336,9 +402,9 @@ npm test -w @turnero/web      # Angular (7)
 - **Cola en Postgres** (no Redis/BullMQ): cero infraestructura extra y transaccional con el turno. A escala convendría un estado `PROCESSING` con lease:
   hoy el lock de fila dura lo que dura el envío.
 - **`FOR UPDATE` por recurso** serializa las escrituras de *ese* recurso; está bien para un negocio chico (transacciones de milisegundos). Un recurso con miles de reservas por segundo pediría otra estrategia.
-- **Alta de negocios**: no hay registro público; los negocios y dueños se crean por seed/SQL. El login es solo para el dueño.
-- **Rate limiting en memoria**: login (10 intentos / 15 min por IP y por email) y reserva pública (10 / hora por IP, 5 / hora por email o teléfono).
-  Alcanza para una instancia; con varias réplicas los contadores tendrían que vivir en Postgres o Redis. No hay captcha.
+- **Registro abierto** con tope de 5 altas por hora por IP; no hay verificación de email ni roles (todo el equipo de un negocio tiene los mismos permisos).
+- **Rate limiting**: login (10 intentos / 15 min por IP y por email), reserva pública (10 / hora por IP, 5 / hora por email o teléfono) y registro. No hay captcha.
+- **Seña**: los avisos de WhatsApp con plantilla usan la misma plantilla que los recordatorios; para la lista de espera convendría una propia.
 - **Los recordatorios llevan el nombre que escribió quien reservó**, así que la API rechaza nombres con links, dominios o arrobas
   para que nadie use el email o el WhatsApp del negocio para mandar spam. Verificar el contacto antes de enviar sería el paso siguiente.
 - **WhatsApp**: fuera de la ventana de 24 h Meta exige plantillas aprobadas; el proveedor las soporta, pero hay que gestionarlas en Meta. Probado solo en sandbox/mock.
@@ -362,13 +428,14 @@ hay un índice único parcial como red de seguridad para la carrera entre dos re
 **"¿Cómo se garantiza que un recordatorio no se envíe dos veces ni se pierda?"** — Se agenda en la misma transacción que el turno (no hay estado intermedio), `UNIQUE (booking_id, channel, kind)`,
 y el worker toma cada job con `SKIP LOCKED`. Si falla, `FAILED` con backoff y tope de intentos; todo queda trazado y se puede reintentar a mano.
 
-**"¿Qué cambiaría para escalar?"** — Estado `PROCESSING` con lease o una cola dedicada, rate limiting, cache de disponibilidad (invalidada por turno), particionar `bookings` por fecha, contadores de rate limit compartidos,
+**"¿Qué cambiaría para escalar?"** — Estado `PROCESSING` con lease o una cola dedicada, rate limiting, cache de disponibilidad (invalidada por turno), particionar `bookings` por fecha,
 y métricas (tasa de 409, latencia del lock, cola de recordatorios).
 
 ## Variables de entorno
 
 Están todas en [`.env.example`](.env.example) con su explicación: servidor y CORS, base de datos, `JWT_SECRET` (obligatorio en producción),
-proveedores de notificación (`mock` por defecto), SMTP, WhatsApp Cloud, worker, rate limiting y proxy (`TRUST_PROXY`) y base de tests.
+proveedores de notificación (`mock` por defecto), SMTP, WhatsApp Cloud, seña (`PAYMENT_PROVIDER`, Mercado Pago), worker, rate limiting (`RATE_LIMIT_STORE`), proxy (`TRUST_PROXY`),
+modo demo (`DEMO_MODE`), SPA servida por la API (`STATIC_DIR`) y base de tests.
 
 ## Licencia
 
