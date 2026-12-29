@@ -138,3 +138,23 @@ export interface NotificationItem {
   customerName: string;
   bookingStartAt: string;
 }
+
+export interface Metrics {
+  from: string;
+  to: string;
+  totals: {
+    bookings: number;
+    confirmed: number;
+    pending: number;
+    cancelled: number;
+    cancelRate: number;
+    revenueCents: number;
+    pendingRevenueCents: number;
+    occupancy: number;
+    onlineShare: number;
+  };
+  daily: { date: string; bookings: number; cancelled: number; revenueCents: number; occupancy: number }[];
+  byResource: { id: string; name: string; bookings: number; bookedMinutes: number; openMinutes: number; occupancy: number }[];
+  heatmap: { weekday: number; hour: number; count: number }[];
+  busiest: { weekday: number; hour: number; count: number } | null;
+}

@@ -14,6 +14,7 @@ import { ThemeToggle } from '../../../../shared/components/theme-toggle';
         <nav aria-label="Secciones del panel">
           <a routerLink="calendar" routerLinkActive="active">Calendario</a>
           <a routerLink="bookings" routerLinkActive="active">Reservas</a>
+          <a routerLink="metrics" routerLinkActive="active">Métricas</a>
           <a routerLink="resources" routerLinkActive="active">Recursos</a>
           <a routerLink="notifications" routerLinkActive="active">Notificaciones</a>
         </nav>
@@ -29,11 +30,11 @@ import { ThemeToggle } from '../../../../shared/components/theme-toggle';
   `,
   styles: `
     .bar { background: var(--bar); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
-    .inner { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .inner { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
     .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.6rem; text-transform: uppercase; letter-spacing: 0.015em; }
     .brand .ball-logo { width: 28px; height: 28px; }
-    nav { display: flex; gap: 4px; flex-wrap: wrap; }
-    nav a { text-decoration: none; color: var(--muted); font-weight: 600; padding: 7px 14px; border-radius: 10px; }
+    nav { display: flex; gap: 2px; flex-wrap: wrap; }
+    nav a { text-decoration: none; color: var(--muted); font-weight: 600; padding: 7px 11px; border-radius: 10px; }
     nav a:hover { background: var(--surface); color: var(--ink); }
     nav a.active { color: var(--accent-ink); background: var(--accent); box-shadow: 0 3px 0 var(--accent-edge); }
     /* Celular: marca y salir arriba; las secciones en una tira que se desliza de costado. */

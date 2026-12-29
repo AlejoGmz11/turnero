@@ -15,6 +15,7 @@ export const routes: Routes = [
       { path: 'calendar', title: 'Calendario', loadComponent: () => import('./features/admin/pages/calendar-page/calendar-page').then((m) => m.CalendarPage) },
       { path: 'bookings', title: 'Reservas', loadComponent: () => import('./features/admin/pages/bookings-page/bookings-page').then((m) => m.BookingsPage) },
       { path: 'resources', title: 'Recursos', loadComponent: () => import('./features/admin/pages/resources-page/resources-page').then((m) => m.ResourcesPage) },
+      { path: 'metrics', title: 'Métricas', loadComponent: () => import('./features/admin/pages/metrics-page/metrics-page').then((m) => m.MetricsPage) },
       { path: 'notifications', title: 'Notificaciones', loadComponent: () => import('./features/admin/pages/notifications-page/notifications-page').then((m) => m.NotificationsPage) },
     ],
   },
