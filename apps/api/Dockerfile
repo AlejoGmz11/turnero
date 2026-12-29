@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY e2e/package.json e2e/
 RUN npm ci --workspace @turnero/api --include-workspace-root
 COPY apps/api apps/api
 RUN npm run build -w @turnero/api
@@ -14,6 +15,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY e2e/package.json e2e/
 RUN npm ci --omit=dev --workspace @turnero/api --include-workspace-root && npm cache clean --force
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/migrations apps/api/migrations

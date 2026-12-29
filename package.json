@@ -4,8 +4,13 @@
   "license": "MIT",
   "version": "1.0.0",
   "description": "Turnero y reservas para negocios pequeños, con foco en concurrencia y recordatorios",
-  "workspaces": ["apps/*"],
-  "engines": { "node": "^22.22.3 || >=24.15.0" },
+  "workspaces": [
+    "apps/*",
+    "e2e"
+  ],
+  "engines": {
+    "node": "^22.22.3 || >=24.15.0"
+  },
   "scripts": {
     "db:up": "docker compose up -d db mailpit",
     "db:down": "docker compose down",
@@ -15,6 +20,7 @@
     "dev:web": "npm run dev -w @turnero/web",
     "test": "npm test -w @turnero/api",
     "typecheck": "npm run typecheck -w @turnero/api && npm run typecheck -w @turnero/web",
-    "build": "npm run build -w @turnero/api && npm run build -w @turnero/web"
+    "build": "npm run build -w @turnero/api && npm run build -w @turnero/web",
+    "test:e2e": "npm test -w @turnero/e2e"
   }
 }

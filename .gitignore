@@ -14,3 +14,7 @@ coverage
 *.log
 .DS_Store
 Thumbs.db
+
+# Resultados de Playwright
+e2e/test-results/
+e2e/playwright-report/
