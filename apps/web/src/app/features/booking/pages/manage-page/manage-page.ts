@@ -8,17 +8,22 @@ import { isStaleSlot, toApiError } from '../../../../core/util/api-error';
 import { bookingEvent, downloadIcs, googleCalendarUrl, icsFilename } from '../../../../core/util/calendar-links';
 import { formatInstantLong, formatTime, localDateOf, todayIn } from '../../../../core/util/tz';
 import { StatusBadge } from '../../../../shared/components/status-badge';
+import { ThemeToggle } from '../../../../shared/components/theme-toggle';
 import { DayStrip } from '../../components/day-strip';
 import { SlotGrid } from '../../components/slot-grid';
 
 /** Autogestión por link: el cliente ve su turno y puede reprogramarlo o cancelarlo sin crear cuenta. */
 @Component({
   selector: 'app-manage-page',
-  imports: [RouterLink, StatusBadge, DayStrip, SlotGrid],
+  imports: [RouterLink, StatusBadge, DayStrip, SlotGrid, ThemeToggle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="container stack">
-      <a routerLink="/" class="logo"><i class="ball-logo"></i>Turnero</a>
+      <div class="row">
+        <a routerLink="/" class="logo"><i class="ball-logo"></i>Turnero</a>
+        <span class="grow"></span>
+        <app-theme-toggle />
+      </div>
       @if (managed.isLoading()) {
         <div class="skeleton" style="height: 180px"></div>
       } @else if (managed.error()) {
@@ -90,7 +95,7 @@ import { SlotGrid } from '../../components/slot-grid';
     </main>
   `,
   styles: `
-    .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; text-transform: uppercase; color: #fff; text-decoration: none; }
+    .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; text-transform: uppercase; color: var(--ink); text-decoration: none; }
     h1 { font-size: clamp(2.4rem, 6vw, 3.6rem); }
     .hero-card { border: 2px solid var(--accent); box-shadow: 0 8px 0 var(--accent-edge), 0 30px 60px rgb(0 0 0 / 45%); }
     .svc { font-family: var(--display); font-size: 1.9rem; font-weight: 800; text-transform: uppercase; line-height: 1; }

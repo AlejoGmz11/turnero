@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { ThemeService } from './core/services/theme.service';
 import { ToastHost } from './shared/components/toast-host';
 
 @Component({
@@ -11,4 +12,7 @@ import { ToastHost } from './shared/components/toast-host';
     <app-toast-host />
   `,
 })
-export class App {}
+export class App {
+  // Se instancia al arrancar para aplicar el tema guardado (o el del sistema) antes de la primera pantalla.
+  protected readonly theme = inject(ThemeService);
+}

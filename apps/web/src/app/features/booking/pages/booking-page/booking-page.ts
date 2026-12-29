@@ -9,6 +9,7 @@ import { isRetryable, isStaleSlot, toApiError } from '../../../../core/util/api-
 import { bookingEvent, downloadIcs, googleCalendarUrl, icsFilename } from '../../../../core/util/calendar-links';
 import { newIdempotencyKey } from '../../../../core/util/idempotency-key';
 import { formatInstantLong, formatMoney, formatTime, todayIn } from '../../../../core/util/tz';
+import { ThemeToggle } from '../../../../shared/components/theme-toggle';
 import { DayStrip } from '../../components/day-strip';
 import { SlotGrid } from '../../components/slot-grid';
 import { customerSchema, emptyCustomer, toCustomerPayload } from '../../customer.schema';
@@ -32,7 +33,7 @@ const ANY = 'any';
  */
 @Component({
   selector: 'app-booking-page',
-  imports: [RouterLink, FormField, FormRoot, DayStrip, SlotGrid],
+  imports: [RouterLink, FormField, FormRoot, DayStrip, SlotGrid, ThemeToggle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="container wide stack">
@@ -40,6 +41,7 @@ const ANY = 'any';
         <a routerLink="/" class="logo"><i class="ball-logo"></i>Turnero</a>
         <span class="grow"></span>
         <a routerLink="/" class="small">← Todos los negocios</a>
+        <app-theme-toggle />
       </div>
 
       @if (catalog.isLoading()) {
@@ -205,7 +207,7 @@ const ANY = 'any';
   `,
   styles: `
     .top { margin-bottom: 4px; }
-    .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; text-transform: uppercase; color: #fff; text-decoration: none; }
+    .logo { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; text-transform: uppercase; color: var(--ink); text-decoration: none; }
     header h1 { font-size: clamp(2.8rem, 6vw, 4.6rem); }
     .lead { font-size: 1.1rem; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 28px; align-items: start; }

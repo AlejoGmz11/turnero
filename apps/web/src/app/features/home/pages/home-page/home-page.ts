@@ -2,6 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Pitch3d } from '../../../../shared/components/pitch-3d';
+import { ThemeToggle } from '../../../../shared/components/theme-toggle';
 
 const KIND_LABELS: Record<string, { label: string; blurb: string }> = {
   futbol5: { label: 'Canchas de fútbol 5', blurb: 'Elegí cancha, día y horario. Reservá en segundos.' },
@@ -11,7 +12,7 @@ const KIND_LABELS: Record<string, { label: string; blurb: string }> = {
 
 @Component({
   selector: 'app-home-page',
-  imports: [RouterLink, Pitch3d],
+  imports: [RouterLink, Pitch3d, ThemeToggle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="page">
@@ -21,6 +22,7 @@ const KIND_LABELS: Record<string, { label: string; blurb: string }> = {
         <a href="#negocios" class="link">Reservar</a>
         <a routerLink="/admin/login" class="link">Panel del dueño</a>
         <a href="#negocios" class="btn primary">Sacar turno</a>
+        <app-theme-toggle />
       </nav>
 
       <section class="hero">
@@ -67,13 +69,13 @@ const KIND_LABELS: Record<string, { label: string; blurb: string }> = {
     .page { max-width: 1240px; margin: 0 auto; padding: 22px 28px 72px; display: flex; flex-direction: column; gap: 56px; }
     .top { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
     .logo { display: inline-flex; align-items: center; gap: 12px; font-family: var(--display); font-weight: 800; font-size: 1.9rem; text-transform: uppercase; }
-    .link { color: #c9d6e8; font-weight: 500; }
+    .link { color: var(--ink-2); font-weight: 500; }
     .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: center; }
     .copy { display: flex; flex-direction: column; gap: 24px; }
-    .pill { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); color: var(--accent-2); border-radius: 999px; padding: 7px 16px; font-weight: 600; font-size: 0.82rem; letter-spacing: 0.1em; text-transform: uppercase; }
+    .pill { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); color: var(--accent-text); border-radius: 999px; padding: 7px 16px; font-weight: 600; font-size: 0.82rem; letter-spacing: 0.1em; text-transform: uppercase; }
     h1 { font-size: clamp(3.4rem, 8vw, 6.5rem); line-height: 0.92; }
-    h1 em { font-style: normal; color: var(--accent); text-shadow: 0 0 38px rgb(255 195 0 / 40%); }
-    .copy p { max-width: 460px; font-size: 1.2rem; color: #b7c7dd; line-height: 1.5; }
+    h1 em { font-style: normal; color: var(--accent-display); text-shadow: 0 0 38px rgb(255 195 0 / 40%); }
+    .copy p { max-width: 460px; font-size: 1.2rem; color: var(--ink-2); line-height: 1.5; }
     .btn.big { padding: 15px 28px; font-size: 1.1rem; border-radius: 14px; }
     .biz h2 { font-size: 3rem; }
     @media (max-width: 900px) { .hero { grid-template-columns: 1fr; } .art { order: -1; } }

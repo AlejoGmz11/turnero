@@ -17,11 +17,11 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
   `,
   styles: `
     :host { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; }
-    .backdrop { position: absolute; inset: 0; background: rgb(0 8 20 / 72%); backdrop-filter: blur(3px); }
+    .backdrop { position: absolute; inset: 0; background: var(--scrim); backdrop-filter: blur(3px); }
     .panel { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; width: min(580px, 100%); max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 10px 0 #00152b, 0 40px 80px rgb(0 0 0 / 65%); }
     header { display: flex; justify-content: space-between; align-items: center; padding: 20px 22px 6px; }
     .x { background: transparent; border: 0; font-size: 1.8rem; line-height: 1; cursor: pointer; color: var(--muted); }
-    .x:hover { color: var(--accent-2); }
+    .x:hover { color: var(--accent-text); }
     .body { padding: 8px 22px 22px; }
   `,
 })

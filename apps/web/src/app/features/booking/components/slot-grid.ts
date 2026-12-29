@@ -38,9 +38,9 @@ export interface SlotOption {
   `,
   styles: `
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; padding-bottom: 5px; }
-    .slot { padding: 11px 0; border: 0; background: var(--line); color: #fff; border-radius: 12px; font-family: var(--display); font-size: 1.55rem; font-weight: 800; cursor: pointer; font-variant-numeric: tabular-nums; box-shadow: 0 5px 0 var(--surface); transition: transform 0.1s, box-shadow 0.1s; line-height: 1.1; }
-    .slot:hover { transform: translateY(-3px); box-shadow: 0 8px 0 var(--surface); }
-    .slot:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--surface); }
+    .slot { padding: 11px 0; border: 0; background: var(--slot); color: var(--slot-ink); border-radius: 12px; font-family: var(--display); font-size: 1.55rem; font-weight: 800; cursor: pointer; font-variant-numeric: tabular-nums; box-shadow: 0 5px 0 var(--slot-edge); transition: transform 0.1s, box-shadow 0.1s; line-height: 1.1; }
+    .slot:hover { transform: translateY(-3px); box-shadow: 0 8px 0 var(--slot-edge); }
+    .slot:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--slot-edge); }
     .slot[aria-pressed='true'] { background: var(--accent-2); color: var(--accent-ink); box-shadow: 0 5px 0 var(--accent-edge); }
     .ph { height: 50px; }
     .empty-msg { padding: 14px 0; }

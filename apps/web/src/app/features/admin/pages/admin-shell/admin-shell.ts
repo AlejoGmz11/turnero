@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthStore } from '../../../../core/auth/auth.store';
+import { ThemeToggle } from '../../../../shared/components/theme-toggle';
 
 @Component({
   selector: 'app-admin-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, ThemeToggle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="bar">
@@ -20,19 +21,20 @@ import { AuthStore } from '../../../../core/auth/auth.store';
         @if (auth.user(); as u) {
           <a class="small pub" [routerLink]="['/b', u.business.slug]" target="_blank" aria-label="Ver página pública"><span class="long">Ver página pública </span>↗</a>
         }
+        <app-theme-toggle />
         <button type="button" class="btn sm" (click)="auth.logout()">Salir</button>
       </div>
     </header>
     <div class="container wide"><router-outlet /></div>
   `,
   styles: `
-    .bar { background: rgb(0 8 20 / 82%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+    .bar { background: var(--bar); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
     .inner { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
     .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.6rem; text-transform: uppercase; letter-spacing: 0.015em; }
     .brand .ball-logo { width: 28px; height: 28px; }
     nav { display: flex; gap: 4px; flex-wrap: wrap; }
     nav a { text-decoration: none; color: var(--muted); font-weight: 600; padding: 7px 14px; border-radius: 10px; }
-    nav a:hover { background: var(--surface); color: #fff; }
+    nav a:hover { background: var(--surface); color: var(--ink); }
     nav a.active { color: var(--accent-ink); background: var(--accent); box-shadow: 0 3px 0 var(--accent-edge); }
     /* Celular: marca y salir arriba; las secciones en una tira que se desliza de costado. */
     @media (max-width: 760px) {
