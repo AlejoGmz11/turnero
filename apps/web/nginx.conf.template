@@ -1,12 +1,13 @@
 server {
-  listen 80;
+  # ${PORT} y ${API_UPSTREAM} los completa la imagen de nginx al arrancar (envsubst sobre /etc/nginx/templates).
+  listen ${PORT};
   root /usr/share/nginx/html;
   index index.html;
   server_tokens off;
 
   # La API vive en otro contenedor: el navegador habla solo con este origen (sin CORS).
   location /api/ {
-    proxy_pass http://api:3000;
+    proxy_pass http://${API_UPSTREAM};
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

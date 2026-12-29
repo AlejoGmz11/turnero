@@ -18,7 +18,10 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
-  PUBLIC_WEB_URL: z.string().default('http://localhost:5173'),
+  // En Render, RENDER_EXTERNAL_URL trae la URL pública del servicio: se usa si no se configuró otra.
+  PUBLIC_WEB_URL: z.string().default(process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:5173'),
+  /** Carpeta con la SPA compilada para servirla desde la API (despliegue de un solo servicio). */
+  STATIC_DIR: z.string().default(''),
   // Saltos de proxy confiables (nginx delante = 1). Sin esto, detrás de un proxy todas las IP se ven iguales.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   RATE_LIMIT_ENABLED: bool('true'),
@@ -49,9 +52,12 @@ const schema = z.object({
   MP_ACCESS_TOKEN: z.string().default(''),
   MP_WEBHOOK_SECRET: z.string().default(''),
   /** URL pública de la API (la usa Mercado Pago para el webhook). */
-  PUBLIC_API_URL: z.string().default('http://localhost:3000'),
+  PUBLIC_API_URL: z.string().default(process.env.RENDER_EXTERNAL_URL ?? 'http://localhost:3000'),
   /** Minutos que se retiene el horario esperando la seña. */
   PAYMENT_HOLD_MINUTES: z.coerce.number().int().min(5).max(120).default(15),
+
+  /** Demo pública: crea los negocios de ejemplo si faltan y repone turnos de ejemplo a futuro cada 6 h. */
+  DEMO_MODE: bool('false'),
 
   WORKER_ENABLED: bool('true'),
   WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(30_000),

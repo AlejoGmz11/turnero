@@ -1,0 +1,40 @@
+# Blueprint de Render: un servicio web (API + SPA en una imagen) y un Postgres.
+# Deploy: en render.com → New → Blueprint → elegir este repo. No hace falta tocar nada más:
+# el secreto JWT se genera solo y la URL pública la toma de RENDER_EXTERNAL_URL.
+services:
+  - type: web
+    name: turnero
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: turnero-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      # Render pone un proxy HTTPS delante: necesario para que el rate limit vea la IP real.
+      - key: TRUST_PROXY
+        value: "1"
+      # Demo pública: crea los dos negocios de ejemplo y repone turnos a futuro.
+      - key: DEMO_MODE
+        value: "true"
+      # Seña con checkout simulado. Para cobrar de verdad: mercadopago + MP_ACCESS_TOKEN + MP_WEBHOOK_SECRET.
+      - key: PAYMENT_PROVIDER
+        value: mock
+      - key: EMAIL_PROVIDER
+        value: mock
+      - key: WHATSAPP_PROVIDER
+        value: mock
+
+databases:
+  - name: turnero-db
+    plan: free
+    databaseName: turnero
+    user: turnero

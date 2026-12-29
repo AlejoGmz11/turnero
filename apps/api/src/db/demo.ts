@@ -1,8 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { DateTime } from 'luxon';
-import { runMigrations } from './migrate.js';
-import { env } from '../config/env.js';
-import { closePool, pool } from '../shared/db.js';
+import { pool } from '../shared/db.js';
+import { AppError } from '../shared/errors.js';
+import { logger } from '../shared/logger.js';
 import { createBooking } from '../modules/bookings/bookings.service.js';
 import { getAvailability } from '../modules/calendar/calendar.service.js';
 import { findBusinessBySlug } from '../modules/business/business.repo.js';
@@ -13,7 +13,7 @@ import { listServices, replaceAvailabilityRules } from '../modules/resources/res
  * Idempotente: si el negocio ya existe, lo saltea. Credenciales de DEMO (no usar en producción):
  *   owner@futbol5.demo / demo1234      owner@barberia.demo / demo1234
  */
-const DEMO_PASSWORD = 'demo1234';
+export const DEMO_PASSWORD = 'demo1234';
 
 interface BusinessSeed {
   slug: string;
@@ -87,7 +87,7 @@ const SEEDS: BusinessSeed[] = [
 async function seedBusiness(seed: BusinessSeed): Promise<void> {
   const exists = await pool.query('SELECT 1 FROM businesses WHERE slug = $1', [seed.slug]);
   if (exists.rowCount) {
-    console.log(`• ${seed.name}: ya existe, se omite`);
+    logger.info(`Demo: ${seed.name} ya existe, se omite`);
     return;
   }
 
@@ -129,7 +129,7 @@ async function seedBusiness(seed: BusinessSeed): Promise<void> {
   await seedDemoBookings(seed);
   // La seña se activa DESPUÉS de los turnos de ejemplo (si no, nacerían esperando un pago que nadie hace).
   if (seed.depositCents) await pool.query('UPDATE services SET deposit_cents = $2 WHERE business_id = $1', [businessId, seed.depositCents]);
-  console.log(`✔ ${seed.name}: ${seed.resources.length} recursos, ${seed.services.length} servicios, owner ${seed.owner.email}`);
+  logger.info(`Demo: ${seed.name} creado (${seed.resources.length} recursos, ${seed.services.length} servicios, owner ${seed.owner.email})`);
 }
 
 /** Algunos turnos de ejemplo en los próximos días, creados con el servicio real (respetan todas las reglas). */
@@ -149,19 +149,36 @@ async function seedDemoBookings(seed: BusinessSeed): Promise<void> {
       const slot = res.slots[Math.min(2 + i * 3, res.slots.length - 1)];
       if (!slot) continue;
       const c = seed.demoCustomers[customer++ % seed.demoCustomers.length]!;
-      await createBooking(business, {
-        resourceId: res.id,
-        serviceId: service.id,
-        startAt: new Date(slot.startAt),
-        customer: { name: c.name, email: c.email, phone: c.phone },
-        source: 'CUSTOMER',
-        idempotencyKey: `seed-${seed.slug}-${date}-${res.id}`,
-      });
+      try {
+        await createBooking(business, {
+          resourceId: res.id,
+          serviceId: service.id,
+          startAt: new Date(slot.startAt),
+          customer: { name: c.name, email: c.email, phone: c.phone },
+          // Con seña activa, un turno "del cliente" quedaría esperando un pago que nadie hace: se carga como del dueño.
+          source: service.depositCents > 0 ? 'OWNER' : 'CUSTOMER',
+          idempotencyKey: `seed-${seed.slug}-${date}-${res.id}`,
+        });
+      } catch (err) {
+        // Al reponer la demo, ese día ya tiene su turno de ejemplo (o el horario lo tomó un visitante): se sigue.
+        if (!(err instanceof AppError)) throw err;
+      }
     }
   }
 }
 
-await runMigrations(env.DATABASE_URL);
-for (const seed of SEEDS) await seedBusiness(seed);
-await closePool();
-console.log(`\nListo. Ingresá al panel con cualquiera de los owners (contraseña: ${DEMO_PASSWORD}).`);
+/** Crea los negocios de demo que falten. Idempotente. */
+export async function seedDemo(): Promise<void> {
+  for (const seed of SEEDS) await seedBusiness(seed);
+}
+
+/**
+ * Para la demo pública: los turnos de ejemplo son "de los próximos días", así que con el paso del
+ * tiempo quedan en el pasado. Esto agrega turnos de ejemplo en los días que vienen (sin duplicar).
+ */
+export async function topUpDemoBookings(): Promise<void> {
+  for (const seed of SEEDS) {
+    const exists = await pool.query('SELECT 1 FROM businesses WHERE slug = $1', [seed.slug]);
+    if (exists.rowCount) await seedDemoBookings(seed);
+  }
+}
