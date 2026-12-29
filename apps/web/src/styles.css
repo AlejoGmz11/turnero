@@ -138,3 +138,15 @@ table.table { width: 100%; border-collapse: collapse; }
 .rise { animation: rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
+
+/* Tablas en el celular: cada fila se vuelve una tarjeta (la tabla de 5 columnas no entra en 380 px). */
+@media (max-width: 640px) {
+  .table-wrap { overflow: visible; }
+  .table thead { display: none; }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tr { padding: 12px 4px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .table tr:last-child { border-bottom: 0; }
+  .table td { border: 0; padding: 0; }
+  .table td.nowrap { white-space: normal; }
+  .table td:first-child { grid-column: 1 / -1; }
+}

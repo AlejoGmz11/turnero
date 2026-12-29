@@ -18,7 +18,7 @@ import { AuthStore } from '../../../../core/auth/auth.store';
         </nav>
         <span class="grow"></span>
         @if (auth.user(); as u) {
-          <a class="small" [routerLink]="['/b', u.business.slug]" target="_blank">Ver página pública ↗</a>
+          <a class="small pub" [routerLink]="['/b', u.business.slug]" target="_blank" aria-label="Ver página pública"><span class="long">Ver página pública </span>↗</a>
         }
         <button type="button" class="btn sm" (click)="auth.logout()">Salir</button>
       </div>
@@ -34,6 +34,17 @@ import { AuthStore } from '../../../../core/auth/auth.store';
     nav a { text-decoration: none; color: var(--muted); font-weight: 600; padding: 7px 14px; border-radius: 10px; }
     nav a:hover { background: var(--surface); color: #fff; }
     nav a.active { color: var(--accent-ink); background: var(--accent); box-shadow: 0 3px 0 var(--accent-edge); }
+    /* Celular: marca y salir arriba; las secciones en una tira que se desliza de costado. */
+    @media (max-width: 760px) {
+      .inner { gap: 10px; }
+      .brand { font-size: 1.25rem; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+      .brand .ball-logo { display: none; }
+      nav { order: 3; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 4px; }
+      nav a { white-space: nowrap; }
+      .pub .long { display: none; }
+      .inner > .grow { display: none; }
+      .pub { font-size: 1.2rem; text-decoration: none; }
+    }
   `,
 })
 export class AdminShell {

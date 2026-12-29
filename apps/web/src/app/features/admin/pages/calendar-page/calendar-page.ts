@@ -29,18 +29,29 @@ interface Column {
   blocks: PlacedBlock[];
 }
 
+type AgendaItem =
+  | { kind: 'booking'; key: string; at: string; from: string; to: string; resource: string; booking: Booking }
+  | { kind: 'block'; key: string; at: string; from: string; to: string; resource: string; reason: string | null }
+  | { kind: 'now'; key: string; at: string; label: string };
+
 @Component({
   selector: 'app-calendar-page',
   imports: [BookingDialog, ManualBookingDialog, BlockDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="stack">
-      <div class="row">
+      <div class="row toolbar">
         <h1 class="grow">{{ dayLabel() }}</h1>
-        <button type="button" class="btn" (click)="shift(-1)" aria-label="Día anterior">‹</button>
-        <button type="button" class="btn" (click)="date.set(today())" [disabled]="date() === today()">Hoy</button>
-        <button type="button" class="btn" (click)="shift(1)" aria-label="Día siguiente">›</button>
-        <input class="input" style="width: auto" type="date" [value]="date()" (change)="onDate($any($event.target).value)" aria-label="Elegir fecha" />
+        <div class="row nav-day">
+          <button type="button" class="btn" (click)="shift(-1)" aria-label="Día anterior">‹</button>
+          <button type="button" class="btn" (click)="date.set(today())" [disabled]="date() === today()">Hoy</button>
+          <button type="button" class="btn" (click)="shift(1)" aria-label="Día siguiente">›</button>
+          <input class="input" style="width: auto" type="date" [value]="date()" (change)="onDate($any($event.target).value)" aria-label="Elegir fecha" />
+        </div>
+        <div class="seg" role="group" aria-label="Vista">
+          <button type="button" [attr.aria-pressed]="mode() === 'grid'" (click)="mode.set('grid')">Grilla</button>
+          <button type="button" [attr.aria-pressed]="mode() === 'agenda'" (click)="mode.set('agenda')">Agenda</button>
+        </div>
         <button type="button" class="btn primary" (click)="newBooking.set(true)">+ Nueva reserva</button>
         <button type="button" class="btn" (click)="newBlock.set(true)">Bloquear horario</button>
       </div>
@@ -54,6 +65,36 @@ interface Column {
         </p>
         @if (l.cols.length === 0) {
           <div class="empty card">No hay recursos activos. Cargalos en la sección "Recursos".</div>
+        } @else if (mode() === 'agenda') {
+          <!-- Agenda: lista cronológica, pensada para el celular (la grilla de columnas no entra en 380 px). -->
+          @if (agenda().length === 0) {
+            <div class="empty card">No hay turnos ni bloqueos este día.</div>
+          } @else {
+            <ol class="agenda">
+              @for (it of agenda(); track it.key) {
+                @if (it.kind === 'now') {
+                  <li class="now-row" aria-label="Ahora"><span>Ahora · {{ it.label }}</span></li>
+                } @else if (it.kind === 'block') {
+                  <li class="ag block-row">
+                    <div class="t"><strong>{{ it.from }}</strong><span>{{ it.to }}</span></div>
+                    <div class="body"><span class="res">{{ it.resource }}</span><span>{{ it.reason ?? 'Bloqueado' }}</span></div>
+                  </li>
+                } @else {
+                  <li>
+                    <button type="button" class="ag" [class.pending]="it.booking.status === 'PENDING'" (click)="selected.set(it.booking)">
+                      <div class="t"><strong>{{ it.from }}</strong><span>{{ it.to }}</span></div>
+                      <div class="body">
+                        <span class="res">{{ it.resource }}</span>
+                        <strong class="who">{{ it.booking.customer.name }}</strong>
+                        <span class="small">{{ it.booking.serviceName }}{{ it.booking.status === 'PENDING' ? ' · pendiente' : '' }}</span>
+                      </div>
+                      <span class="chev" aria-hidden="true">›</span>
+                    </button>
+                  </li>
+                }
+              }
+            </ol>
+          }
         } @else {
           <div class="cal card flat">
             <div class="axis" [style.padding-top.px]="HEAD">
@@ -125,6 +166,31 @@ interface Column {
     .sw.pending { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent-2); }
     .sw.blocked { background: repeating-linear-gradient(135deg, #0b2b52 0 3px, #12386a 3px 6px); }
     .sw.closed { background: #000b1a; border: 1px solid var(--line); }
+    .seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .seg button { background: transparent; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 8px 14px; cursor: pointer; }
+    .seg button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+    .agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .ag { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1.5px solid var(--line); border-left: 6px solid var(--accent); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+    .ag.pending { border-left-color: var(--accent-2); border-left-style: dashed; }
+    .ag:hover { background: var(--surface-2); }
+    .ag .t { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; min-width: 52px; }
+    .ag .t strong { font-family: var(--display); font-size: 1.5rem; line-height: 1; }
+    .ag .t span { color: var(--muted); font-size: 0.8rem; }
+    .ag .body { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+    .ag .body > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ag .res { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-2); }
+    .ag .chev { font-size: 1.6rem; color: var(--muted); }
+    .block-row { cursor: default; border-left-color: #12386a; background: repeating-linear-gradient(135deg, #0b2b52 0 8px, #0e3160 8px 16px); color: var(--muted); }
+    .now-row { display: flex; align-items: center; gap: 10px; color: var(--danger); font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+    .now-row::before, .now-row::after { content: ''; flex: 1; height: 2px; background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+    @media (max-width: 760px) {
+      h1 { font-size: 1.7rem; flex-basis: 100%; }
+      .toolbar { gap: 8px; }
+      .nav-day { flex: 1 1 100%; }
+      .nav-day .input { flex: 1; min-width: 0; }
+      .toolbar > .btn { flex: 1; }
+      .legend { display: flex; flex-wrap: wrap; margin: 6px 0 0; }
+    }
   `,
 })
 export class CalendarPage {
@@ -222,6 +288,29 @@ export class CalendarPage {
       total: dayBookings.length,
       pending: dayBookings.filter((b) => b.status === 'PENDING').length,
     };
+  });
+
+  /** En pantallas angostas arranca en agenda; el dueño puede cambiar de vista cuando quiera. */
+  protected readonly mode = signal<'grid' | 'agenda'>(matchMedia('(max-width: 760px)').matches ? 'agenda' : 'grid');
+
+  protected readonly agenda = computed<AgendaItem[]>(() => {
+    if (!this.view.hasValue()) return [];
+    const v = this.view.value();
+    const tz = this.tz();
+    const day = this.date();
+    const names = new Map(v.resources.map((r) => [r.id, r.name]));
+    const items: AgendaItem[] = [
+      ...v.bookings
+        .filter((b) => b.status !== 'CANCELLED' && localDateOf(b.startAt, tz) === day)
+        .map((b): AgendaItem => ({ kind: 'booking', key: b.id, at: b.startAt, from: this.time(b.startAt), to: this.time(b.endAt), resource: names.get(b.resourceId) ?? b.resourceName, booking: b })),
+      ...v.blocks.map((b): AgendaItem => ({ kind: 'block', key: b.id, at: b.startAt, from: this.time(b.startAt), to: this.time(b.endAt), resource: names.get(b.resourceId) ?? b.resourceName, reason: b.reason })),
+    ].sort((a, b) => a.at.localeCompare(b.at) || ('resource' in a && 'resource' in b ? a.resource.localeCompare(b.resource) : 0));
+    if (day === todayIn(tz) && items.length) {
+      const now = new Date().toISOString();
+      const i = items.findIndex((x) => x.at > now);
+      items.splice(i === -1 ? items.length : i, 0, { kind: 'now', key: 'now', at: now, label: this.time(now) });
+    }
+    return items;
   });
 
   protected shift(days: number): void {
